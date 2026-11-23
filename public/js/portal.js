@@ -1,4 +1,5 @@
 import { STATUS_LABELS, formatSize } from "./documents-format.js?v=20261123c";
+import { compressImage, isCompressible } from "./image-compress.js?v=20261123d";
 
 const $ = id => document.getElementById(id);
 // Token nằm ở fragment (#...) nên không bao giờ được gửi lên server, log hay header Referer.
@@ -39,7 +40,7 @@ async function load() {
     $("p-hint").textContent = `PDF, Word, Excel, ảnh • tối đa ${data.max_file_mb} MB/file`;
     $("who").hidden = !!data.staff_mode;                    // link của nhân viên: không cần hỏi tên người gửi
     if (data.staff_mode) $("p-instructions").textContent = "Chọn ảnh hoặc file trên điện thoại. File sẽ hiện ngay trên máy tính của bạn.";
-    $("p-files").accept = data.allowed_extensions.map(e => `.${e}`).join(",");
+    $("p-files").accept = [...data.allowed_extensions, "heic", "heif"].map(e => `.${e}`).join(",");   // ảnh iPhone (HEIC) được nén thành JPG trước khi gửi
     $("camera-wrap").hidden = !matchMedia("(pointer: coarse)").matches;   // chỉ hiện nút chụp ảnh trên điện thoại/máy tính bảng
     try {
       $("p-name").value = localStorage.getItem("portal_name") || ""; $("p-contact").value = localStorage.getItem("portal_contact") || "";
@@ -103,10 +104,19 @@ async function sendFiles(list) {
     const state = el("span", "text-nowrap text-secondary", "Đang chờ…");
     row.append(label, state);
     $("progress").prepend(row);
-    return { file, state };
+    return { file, state, label };
   });
   sending++;
-  for (const { file, state } of rows) {
+  for (const row of rows) {
+    const { state } = row;
+    let file = row.file;
+    if (isCompressible(file)) {
+      state.textContent = "Đang nén ảnh…";
+      const result = await compressImage(file);
+      if (result.error) { state.textContent = "✗ không đọc được ảnh này"; state.className = "text-danger"; continue; }
+      if (result.changed) { row.label.textContent = `${result.file.name} (${formatSize(file.size)} → ${formatSize(result.file.size)})`; }
+      file = result.file;
+    }
     const problem = checkFile(file);
     if (problem) { state.textContent = `✗ ${problem}`; state.className = "text-danger"; continue; }
     state.textContent = "Đang gửi…";

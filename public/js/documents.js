@@ -2,6 +2,7 @@ import { api } from "./api.js";
 import { requireLogin, getAuthHeaders } from "./auth.js";
 import { initSidebar } from "./sidebar.js";
 import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize } from "./documents-format.js?v=20261123c";
+import { compressImage } from "./image-compress.js?v=20261123d";
 
 requireLogin();
 initSidebar();
@@ -282,13 +283,21 @@ $("form-upload").addEventListener("submit", async event => {
   const cust = customerOrError($("u-customer"), $("u-msg"));
   if (cust === undefined) return;
   const form = new FormData();
-  for (const file of $("u-files").files) form.append("file", file);
+  $("u-submit").disabled = true;
+  let saved = 0;
+  for (const original of $("u-files").files) {
+    $("u-msg").textContent = `Đang xử lý ${original.name}…`;
+    const result = await compressImage(original);          // ảnh chụp 2–5 MB → ~300 KB trước khi tải lên
+    if (result.error) { $("u-msg").textContent = `Không đọc được ảnh “${original.name}”`; $("u-submit").disabled = false; return; }
+    saved += original.size - result.file.size;
+    form.append("file", result.file);
+  }
   form.set("category", $("u-category").value);
   form.set("title", $("u-title").value);
   if ($("u-dossier").value) form.set("dossier_id", $("u-dossier").value);
   if (cust) form.set("customer_id", cust);
   if (!$("u-slot-wrap").hidden && $("u-slot").value) form.set("slot_key", $("u-slot").value);
-  $("u-submit").disabled = true; $("u-msg").textContent = "Đang tải lên…";
+  $("u-msg").textContent = saved > 0 ? `Đang tải lên (đã giảm ${formatSize(saved)})…` : "Đang tải lên…";
   try {
     const result = await api.upload("/api/documents", form);
     $("dlg-upload").close();
