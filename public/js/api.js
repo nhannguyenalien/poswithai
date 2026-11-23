@@ -27,7 +27,10 @@ async function request(method, path, body, extraHeaders = {}) {
 }
 
 async function upload(path, formData) {
-  const res = await fetch(BASE + path, { method: "POST", headers: getAuthHeaders(), body: formData });
+  // Không đặt Content-Type: trình duyệt tự thêm "multipart/form-data; boundary=…" cho FormData.
+  // Gửi "application/json" ở đây làm server không đọc được file tải lên.
+  const { "Content-Type": _json, ...authOnly } = getAuthHeaders();
+  const res = await fetch(BASE + path, { method: "POST", headers: authOnly, body: formData });
   if (res.status === 401) {
     clearSession();
     window.location.href = "/login.html";

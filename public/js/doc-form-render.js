@@ -1,6 +1,6 @@
 // Dựng nội dung 4 phiếu gia công (đúng bố cục phiếu giấy của cửa hàng) từ dữ liệu JSON.
 // Một nơi duy nhất cho: xem trước, in, và xuất PDF — nên 3 bản luôn giống nhau.
-import { moneyWords, goldWeightWords } from "./vi-words.js?v=20261124b";
+import { moneyWords, goldWeightWords } from "./vi-words.js?v=20261124c";
 
 export const FORM_LABELS = {
   order: "Đơn đặt hàng gia công",

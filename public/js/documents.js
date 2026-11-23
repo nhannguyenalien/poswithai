@@ -1,8 +1,8 @@
-import { api } from "./api.js";
+import { api } from "./api.js?v=20261124c";
 import { requireLogin, getAuthHeaders } from "./auth.js";
-import { initSidebar } from "./sidebar.js?v=20261124b";
-import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize, formState } from "./documents-format.js?v=20261124b";
-import { FORM_LABELS } from "./doc-form-render.js?v=20261124b";
+import { initSidebar } from "./sidebar.js?v=20261124c";
+import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize, formState } from "./documents-format.js?v=20261124c";
+import { FORM_LABELS } from "./doc-form-render.js?v=20261124c";
 import { compressImage } from "./image-compress.js?v=20261123d";
 
 requireLogin();
