@@ -133,7 +133,25 @@ function loadScript(src) {
   });
 }
 
-/** Chụp tờ phiếu thành PDF A4 (chữ tiếng Việt hiển thị đúng như trên màn hình). */
+/**
+ * Đưa ảnh về thang xám 16 mức: phiếu chỉ có chữ đen trên nền trắng nên không mất gì,
+ * nhưng PNG nén nhỏ hơn rất nhiều (PDF ~100 KB thay vì ~220 KB, chữ không bị nhoè như JPEG).
+ */
+function toGray16(canvas) {
+  const out = document.createElement("canvas");
+  out.width = canvas.width; out.height = canvas.height;
+  const ctx = out.getContext("2d");
+  ctx.drawImage(canvas, 0, 0);
+  const img = ctx.getImageData(0, 0, out.width, out.height), d = img.data, step = 255 / 15;
+  for (let i = 0; i < d.length; i += 4) {
+    const g = Math.round(Math.round((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / step) * step);
+    d[i] = d[i + 1] = d[i + 2] = g; d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
+
+/** Chụp tờ phiếu thành PDF A4 (chữ tiếng Việt hiển thị đúng như trên màn hình), ~150 dpi. */
 async function makePdf() {
   if (!window.html2canvas) await loadScript("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js");
   if (!window.jspdf) await loadScript("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js");
@@ -143,15 +161,14 @@ async function makePdf() {
   document.body.append(stage);
   try {
     renderForm(sheet, form.form_type, form.number, form.form_date, form.data);
-    const node = sheet.firstChild;
-    const canvas = await window.html2canvas(node, { scale: 2, backgroundColor: "#fff", useCORS: true });
-    const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+    const canvas = toGray16(await window.html2canvas(sheet.firstChild, { scale: 1.6, backgroundColor: "#fff", useCORS: true }));
+    const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true });
     const pageW = 210, pageH = 297;
     const imgH = (canvas.height * pageW) / canvas.width;
-    const jpeg = canvas.toDataURL("image/jpeg", 0.85);
+    const png = canvas.toDataURL("image/png");
     let offset = 0;
-    pdf.addImage(jpeg, "JPEG", 0, 0, pageW, imgH);
-    while (imgH - (offset += pageH) > 5) { pdf.addPage(); pdf.addImage(jpeg, "JPEG", 0, -offset, pageW, imgH); }
+    pdf.addImage(png, "PNG", 0, 0, pageW, imgH, undefined, "SLOW");
+    while (imgH - (offset += pageH) > 5) { pdf.addPage(); pdf.addImage(png, "PNG", 0, -offset, pageW, imgH, undefined, "SLOW"); }
     return pdf.output("blob");
   } finally { stage.remove(); }
 }

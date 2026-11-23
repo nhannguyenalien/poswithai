@@ -71,7 +71,7 @@ test("every transaction type has a default checklist with unique keys", () => {
     assert.ok(Array.isArray(slots), type);
     assert.equal(new Set(slots.map(s => s.key)).size, slots.length, type);
   }
-  assert.equal(DEFAULT_TEMPLATES.gold_order.filter(s => s.required).length, 5);
+  assert.equal(DEFAULT_TEMPLATES.gold_order.filter(s => s.required).length, 5);   // ô thanh toán là tuỳ chọn
 });
 
 test("custom template lines become unique, Vietnamese-safe keys", () => {
@@ -130,4 +130,15 @@ test("form numbers follow seq-month/suffix and PDFs with a signature dictionary 
   const signed = new TextEncoder().encode("<< /Type /Sig /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>");
   assert.equal(hasDigitalSignature(signed), true);
   assert.equal(hasDigitalSignature(new TextEncoder().encode("%PDF-1.4 plain")), false);
+});
+
+import { formSlotFor } from "../functions/_documents.js";
+test("signed vouchers map to the matching checklist slot only when the dossier has it", () => {
+  const goldOrder = DEFAULT_TEMPLATES.gold_order;
+  assert.equal(formSlotFor("goods_out", goldOrder), "delivery");
+  assert.equal(formSlotFor("order", goldOrder), "contract");
+  assert.equal(formSlotFor("goods_in", goldOrder), "weighing");
+  assert.equal(formSlotFor("receipt", goldOrder), "payment");
+  assert.equal(formSlotFor("receipt", DEFAULT_TEMPLATES.order), "payment");
+  assert.equal(formSlotFor("goods_out", []), null);
 });

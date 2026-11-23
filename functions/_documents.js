@@ -176,6 +176,19 @@ export function formatFormNumber(seq, formType, date) {
   return `${pad2(seq)}-${pad2(new Date(date).getUTCMonth() + 1)}/${FORM_TYPES[formType].suffix}`;
 }
 
+// Phiếu nào "lấp" ô giấy tờ nào trong combo của hoá đơn / đơn (chọn ô đầu tiên có trong hồ sơ).
+// Chỉ bản khách đã ký mới được xếp vào ô, nên ô chỉ xanh khi khách ký và nhân viên xác nhận.
+const FORM_SLOT_KEYS = {
+  order: ["contract", "order_form"],
+  goods_in: ["weighing", "goods_in"],
+  goods_out: ["delivery", "goods_out"],
+  receipt: ["payment", "receipt"],
+};
+export function formSlotFor(formType, slots) {
+  const keys = new Set((slots || []).map(s => s.key));
+  return (FORM_SLOT_KEYS[formType] || []).find(k => keys.has(k)) || null;
+}
+
 /** Số tiếp theo (không giữ chỗ) để gợi ý trong form. */
 export async function peekFormNumber(sql, tenantId, formType, date) {
   const ym = new Date(date).toISOString().slice(0, 7);
@@ -224,6 +237,7 @@ export const DEFAULT_TEMPLATES = {
     slot("weighing", "Phiếu cân", true, "other"),
     slot("delivery", "Biên bản giao nhận", true, "other"),
     slot("invoice", "Hoá đơn", true, "invoice"),
+    slot("payment", "Phiếu thu / chứng từ thanh toán", false, "receipt"),
   ],
   legacy_invoice: [
     slot("invoice", "Hoá đơn gốc", true, "invoice"),

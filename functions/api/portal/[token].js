@@ -5,7 +5,7 @@ import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { NO_STORE, findLink, linkProblem } from "../../_portal.js";
 import {
   ALLOWED_EXTENSIONS, CATEGORIES, MAX_FILE_BYTES, documentStorage, storageNotConfigured,
-  storeDocument, logEvent, guessSlot, hasDigitalSignature, refreshDossier, slotProgress, validationError, FORM_TYPES,
+  storeDocument, logEvent, guessSlot, formSlotFor, hasDigitalSignature, refreshDossier, slotProgress, validationError, FORM_TYPES,
 } from "../../_documents.js";
 
 const MAX_FILES_PER_REQUEST = 10;
@@ -174,9 +174,13 @@ async function receiveSignedForm(sql, env, link, form) {
   if (!reserved.length) return errorJson("Link đã đạt số file tối đa. Vui lòng liên hệ doanh nghiệp.", 409, "LINK_LIMIT_REACHED");
 
   const label = FORM_TYPES[target.form_type].label;
+  // Bản ký tự vào ô tương ứng trong combo giấy tờ của hồ sơ (VD phiếu xuất kho → "Biên bản giao nhận").
+  const dossierRows = await sql`SELECT slots FROM doc_dossiers WHERE id = ${link.dossier_id} AND tenant_id = ${link.tenant_id}`;
+  const defs = dossierRows.length ? (typeof dossierRows[0].slots === "string" ? JSON.parse(dossierRows[0].slots) : dossierRows[0].slots) : [];
+  const slotKey = formSlotFor(target.form_type, defs);
   const signature = hasDigitalSignature(new Uint8Array(await file.arrayBuffer()));
   const outcome = await storeDocument(sql, env, link.tenant_id, new File([file], `Bản đã ký - ${label} ${target.number.replace(/[\\/]/g, "-")}.pdf`, { type: "application/pdf" }), {
-    dossierId: link.dossier_id, customerId: link.customer_id, category: "form", source: "portal", status: "pending",
+    dossierId: link.dossier_id, customerId: link.customer_id, category: "form", slotKey, source: "portal", status: "pending",
     uploaderName: name, linkId: link.id, title: `Bản đã ký: ${label} ${target.number}`,
   });
   if (outcome.error) {
