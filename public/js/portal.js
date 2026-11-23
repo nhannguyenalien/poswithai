@@ -1,4 +1,4 @@
-import { STATUS_LABELS, formatSize } from "./documents-format.js";
+import { STATUS_LABELS, formatSize } from "./documents-format.js?v=20261123b";
 
 const $ = id => document.getElementById(id);
 // Token nằm ở fragment (#...) nên không bao giờ được gửi lên server, log hay header Referer.

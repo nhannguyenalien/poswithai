@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { requireLogin, getAuthHeaders } from "./auth.js";
 import { initSidebar } from "./sidebar.js";
-import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize } from "./documents-format.js";
+import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize } from "./documents-format.js?v=20261123b";
 
 requireLogin();
 initSidebar();
