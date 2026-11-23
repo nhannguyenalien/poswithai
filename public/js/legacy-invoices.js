@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { requireLogin } from './auth.js';
-import { initSidebar } from './sidebar.js';
+import { initSidebar } from './sidebar.js?v=20261124b';
 requireLogin();initSidebar();
 const $=id=>document.getElementById(id), money=v=>Number(v||0).toLocaleString('vi-VN'), types={sell:'Bán',buy:'Mua',buysell:'Mua–bán'};
 let page=1,sequence=0;

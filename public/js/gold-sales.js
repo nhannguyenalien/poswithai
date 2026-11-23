@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { requireLogin } from './auth.js';
-import { initSidebar } from './sidebar.js?v=gold-sales-20261104';
+import { initSidebar } from './sidebar.js?v=20261124b';
 import { calculateGoldSale } from './gold-sales-calculation.js';
 requireLogin();initSidebar();
 const $=id=>document.getElementById(id),money=n=>Number(n).toLocaleString('vi-VN',{maximumFractionDigits:3});

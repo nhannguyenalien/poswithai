@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { requireLogin, getAuthHeaders } from "./auth.js";
-import { initSidebar } from "./sidebar.js";
+import { initSidebar } from "./sidebar.js?v=20261124b";
 import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize, formState } from "./documents-format.js?v=20261124b";
 import { FORM_LABELS } from "./doc-form-render.js?v=20261124b";
 import { compressImage } from "./image-compress.js?v=20261123d";
