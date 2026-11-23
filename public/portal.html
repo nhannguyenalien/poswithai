@@ -9,10 +9,14 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
   <style>
     body { background: #f4f6fa; }
-    .wrap { max-width: 680px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
-    .drop { border: 2px dashed #9aa5b8; border-radius: 10px; padding: 2rem 1rem; text-align: center; background: #fff; cursor: pointer; }
+    .wrap { max-width: 640px; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+    .drop { border: 2px dashed #9aa5b8; border-radius: 14px; padding: 2rem 1rem; text-align: center; background: #fff; cursor: pointer; display: block; }
     .drop.over { border-color: #206bc4; background: #eef5ff; }
+    .drop .big { font-size: 1.25rem; font-weight: 600; }
     .pre-line, #p-msg { white-space: pre-line; }
+    .need li { padding: .35rem 0; border-bottom: 1px solid #eef0f4; }
+    .need li:last-child { border-bottom: 0; }
+    .btn-xl { padding: .9rem 1rem; font-size: 1.1rem; }
   </style>
 </head>
 <body>
@@ -28,28 +32,34 @@
     <h1 class="h2 mb-2" id="p-title"></h1>
     <p class="pre-line" id="p-instructions"></p>
 
-    <div class="card mb-3"><div class="card-body"><div class="row g-2">
-      <div class="col-md-6"><label class="form-label" for="p-name">Họ tên / tên đơn vị gửi *</label><input id="p-name" class="form-control" required minlength="2" maxlength="100" autocomplete="name"/></div>
-      <div class="col-md-6"><label class="form-label" for="p-contact">Số điện thoại hoặc email</label><input id="p-contact" class="form-control" maxlength="100" autocomplete="email"/></div>
-    </div></div></div>
+    <div id="need-card" hidden class="card mb-3"><div class="card-body">
+      <div class="fw-medium mb-1">Giấy tờ cần có <span class="text-secondary fw-normal small" id="need-progress"></span></div>
+      <ul class="list-unstyled mb-0 need" id="need"></ul>
+      <div class="text-secondary small mt-2">Bạn cứ gửi tất cả file vào ô bên dưới, không cần phân loại. Doanh nghiệp sẽ tự sắp xếp.</div>
+    </div></div>
 
-    <div id="slots-card" hidden class="card mb-3"><div class="card-header"><h3 class="card-title">Giấy tờ cần gửi</h3><div class="card-options small text-secondary" id="slots-progress"></div></div>
-      <div class="list-group list-group-flush" id="slots"></div></div>
+    <label class="drop mb-3" id="drop" for="p-files">
+      <div class="big">📎 Chọn file để gửi</div>
+      <div class="text-secondary small mt-1">hoặc kéo thả vào đây • chọn được nhiều file một lúc</div>
+      <div class="text-secondary small mt-1" id="p-hint"></div>
+      <input id="p-files" type="file" multiple hidden/>
+    </label>
+    <div class="d-grid mb-3" id="camera-wrap" hidden>
+      <label class="btn btn-outline-primary btn-xl" for="p-camera">📷 Chụp ảnh giấy tờ</label>
+      <input id="p-camera" type="file" accept="image/*" capture="environment" hidden/>
+    </div>
 
-    <form id="form" class="card mb-4"><div class="card-body">
-      <h3 class="card-title" id="form-title" hidden>Gửi thêm giấy tờ khác</h3>
-      <div class="mb-3"><label class="form-label" for="p-category">Loại tài liệu</label><select id="p-category" class="form-select"></select></div>
-      <label class="drop d-block" id="drop" for="p-files">
-        <div class="fw-medium">Kéo thả file vào đây hoặc bấm để chọn</div>
-        <div class="text-secondary small" id="p-hint"></div>
-        <input id="p-files" type="file" multiple hidden/>
-      </label>
-      <ul class="list-unstyled mt-3 mb-0" id="picked"></ul>
-      <p id="p-msg" role="alert" class="mt-2 mb-0"></p>
-      <div class="d-grid mt-3"><button class="btn btn-primary btn-lg" id="p-submit" disabled>Gửi tài liệu</button></div>
-    </div></form>
+    <ul class="list-group mb-3" id="progress" hidden></ul>
 
-    <div id="sent" hidden class="card"><div class="card-header"><h3 class="card-title">Tài liệu đã gửi</h3></div>
+    <details class="mb-3" id="who">
+      <summary class="text-secondary">Ghi tên người gửi (không bắt buộc)</summary>
+      <div class="row g-2 mt-1">
+        <div class="col-sm-6"><input id="p-name" class="form-control" maxlength="100" placeholder="Họ tên / tên đơn vị" autocomplete="name"/></div>
+        <div class="col-sm-6"><input id="p-contact" class="form-control" maxlength="100" placeholder="Số điện thoại hoặc email" autocomplete="email"/></div>
+      </div>
+    </details>
+
+    <div id="sent" hidden class="card"><div class="card-header"><h3 class="card-title">Đã gửi</h3></div>
       <div class="list-group list-group-flush" id="sent-list"></div></div>
     <p class="text-secondary small mt-4">Tài liệu được mã hoá khi truyền và chỉ nhân viên của doanh nghiệp xem được. Link có thời hạn và có thể bị thu hồi bất cứ lúc nào.</p>
   </div>

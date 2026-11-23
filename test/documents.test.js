@@ -99,3 +99,14 @@ test("slot progress prefers approved, then pending, then rejected with the lates
   assert.equal(result.c.reject_note, "mới");
   assert.equal(result.d.status, "missing");
 });
+
+import { guessSlot } from "../functions/_documents.js";
+test("slot is guessed from Vietnamese file names, only among the dossier's own slots", () => {
+  const slots = DEFAULT_TEMPLATES.gold_order;
+  assert.equal(guessSlot("CCCD mặt trước.jpg", slots).key, "id_document");
+  assert.equal(guessSlot("Hợp đồng gia công ký.pdf", slots).key, "contract");
+  assert.equal(guessSlot("phieu-can-vang.png", slots).key, "weighing");
+  assert.equal(guessSlot("Biên bản giao nhận.docx", slots).key, "delivery");
+  assert.equal(guessSlot("IMG_2031.jpg", slots), null);
+  assert.equal(guessSlot("chuyen khoan.png", DEFAULT_TEMPLATES.legacy_invoice), null);
+});

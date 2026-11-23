@@ -171,8 +171,21 @@ async function viewDoc(doc) {
   } catch (error) { body.replaceChildren(h("p", { class: "p-3 text-danger" }, error.message)); }
 }
 
+/** Chọn nhanh ô giấy tờ cho file (khách gửi không phân loại; hệ thống chỉ đoán theo tên file). */
+function slotPicker(doc, slots, onChange) {
+  const select = h("select", { class: `form-select form-select-sm${doc.slot_key ? "" : " border-warning"}`, "aria-label": "Giấy tờ" },
+    h("option", { value: "" }, "— Chưa phân loại —"), ...slots.map(s => h("option", { value: s.key }, s.label)));
+  select.value = doc.slot_key || "";
+  select.addEventListener("change", async () => {
+    select.disabled = true;
+    try { await api.put(`/api/documents/${encodeURIComponent(doc.id)}`, { slot_key: select.value || null }); await onChange(); }
+    catch (error) { fail(error); select.value = doc.slot_key || ""; select.disabled = false; }
+  });
+  return select;
+}
+
 // ── Hàng tài liệu ────────────────────────────────────────────────────────────
-function docRow(doc, { onChange, reviewMode = false }) {
+function docRow(doc, { onChange, reviewMode = false, slots = null }) {
   const actions = h("div", { class: "btn-list flex-nowrap" },
     h("button", { class: "btn btn-sm", onclick: () => viewDoc(doc) }, "Xem"),
     h("button", { class: "btn btn-sm", onclick: () => downloadDoc(doc) }, "Tải"),
@@ -195,7 +208,7 @@ function docRow(doc, { onChange, reviewMode = false }) {
     td(h("div", { class: "fw-medium" }, doc.title || doc.file_name), h("div", { class: "text-secondary small" }, doc.file_name), source),
     td(doc.customer_name || "—"),
     td(doc.dossier_code ? h("span", {}, `${doc.dossier_code}`) : "—"),
-    td(state.slotLabels[doc.slot_key] || CATEGORY_LABELS[doc.category] || doc.category),
+    td(slots?.length ? slotPicker(doc, slots, onChange) : (state.slotLabels[doc.slot_key] || CATEGORY_LABELS[doc.category] || doc.category)),
     td(formatSize(Number(doc.size_bytes))),
     td(badge(STATUS_LABELS[doc.status] || doc.status, STATUS_COLORS[doc.status] || "secondary"), note),
     td(fmtDate(doc.created_at)),
@@ -409,7 +422,7 @@ async function openDossier(id) {
     $("dd-upload").onclick = () => openUpload(d, refresh);
     $("dd-link").onclick = () => openLinkForm(d, refresh);
     const docs = data.documents.map(x => ({ ...x, customer_name: d.customer_name, dossier_code: d.code, dossier_name: d.name, customer_id: d.customer_id, dossier_id: d.id }));
-    $("dd-docs").replaceChildren(...(docs.length ? docs.map(x => docRow(x, { onChange: refresh })) : [h("tr", {}, h("td", { colspan: 8, class: "text-center text-secondary py-4" }, "Hồ sơ chưa có tài liệu"))]));
+    $("dd-docs").replaceChildren(...(docs.length ? docs.map(x => docRow(x, { onChange: refresh, slots: data.slots })) : [h("tr", {}, h("td", { colspan: 8, class: "text-center text-secondary py-4" }, "Hồ sơ chưa có tài liệu"))]));
     $("dd-links").replaceChildren(...(data.links.length ? data.links.map(l => linkRow(l, refresh)) : [h("tr", {}, h("td", { colspan: 4, class: "text-secondary" }, "Chưa có link"))]));
     $("dd-events").replaceChildren(...data.events.map(e => h("div", { class: "list-group-item" },
       h("div", {}, ACTION_LABELS[e.action] || e.action, e.detail?.file_name ? ` — ${e.detail.file_name}` : "", e.detail?.note ? ` — ${e.detail.note}` : ""),
@@ -465,11 +478,50 @@ $("form-link").addEventListener("submit", async event => {
       dossier_id: linkContext.dossier.id, title: $("l-title").value, instructions: $("l-instr").value,
       expires_in_days: Number($("l-days").value), max_files: Number($("l-max").value),
     });
-    $("l-url").textContent = link.url; $("l-result").hidden = false; $("l-submit").hidden = true; $("l-msg").textContent = "";
+    $("l-url").textContent = link.url; $("l-result").hidden = false; showQr(link.url, link.title, link.expires_at); $("l-submit").hidden = true; $("l-msg").textContent = "";
     await linkContext.refresh();
   } catch (error) { $("l-msg").textContent = error.message; }
   finally { $("l-submit").disabled = false; }
 });
+let qrState = null;
+async function showQr(url, title, expiresAt) {
+  qrState = { url, title, expiresAt };
+  try {
+    if (!window.qrcode) await loadScript("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js");
+    const qr = window.qrcode(0, "M");
+    qr.addData(url);
+    qr.make();
+    const canvas = $("l-qr");
+    const count = qr.getModuleCount();
+    const margin = 4;                                   // vùng trắng quanh mã (chuẩn QR) để camera quét dễ
+    const cell = Math.max(2, Math.floor(canvas.width / (count + margin * 2)));
+    const size = cell * (count + margin * 2);
+    canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = "#000";
+    for (let r = 0; r < count; r++) for (let c = 0; c < count; c++) if (qr.isDark(r, c)) ctx.fillRect((c + margin) * cell, (r + margin) * cell, cell, cell);
+    canvas.style.width = "260px"; canvas.style.height = "260px";
+    $("l-qr-wrap").hidden = false;
+  } catch { $("l-qr-wrap").hidden = true; say("Không tạo được mã QR, hãy dùng link", "warning"); }
+}
+$("l-qr-save").onclick = () => {
+  const a = h("a", { href: $("l-qr").toDataURL("image/png"), download: "qr-gui-tai-lieu.png" });
+  document.body.append(a); a.click(); a.remove();
+};
+$("l-qr-print").onclick = () => {
+  const win = window.open("", "_blank");
+  if (!win) { say("Trình duyệt chặn cửa sổ in, hãy cho phép pop-up", "warning"); return; }
+  const d = win.document;
+  d.title = "Mã QR gửi tài liệu";
+  d.body.style.cssText = "font-family:system-ui,sans-serif;text-align:center;padding:40px";
+  const t = d.createElement("h1"); t.textContent = qrState.title;
+  const i = d.createElement("img"); i.src = $("l-qr").toDataURL("image/png"); i.style.cssText = "width:320px;height:320px";
+  const p = d.createElement("p"); p.style.fontSize = "20px"; p.textContent = "Quét mã bằng camera điện thoại để gửi tài liệu";
+  const e = d.createElement("p"); e.style.color = "#555"; e.textContent = `Có hiệu lực đến ${new Date(qrState.expiresAt).toLocaleDateString("vi-VN")}`;
+  d.body.append(t, i, p, e);
+  i.onload = () => win.print();
+};
 $("l-copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("l-url").textContent); $("l-copy").textContent = "Đã sao chép ✓"; }
   catch { const range = document.createRange(); range.selectNodeContents($("l-url")); getSelection().removeAllRanges(); getSelection().addRange(range); }

@@ -5,7 +5,7 @@ import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { sha256Hex } from "../../_auth.js";
 import {
   ALLOWED_EXTENSIONS, CATEGORIES, MAX_FILE_BYTES, documentStorage, storageNotConfigured,
-  storeDocument, logEvent, refreshDossier, slotProgress, validationError,
+  storeDocument, logEvent, guessSlot, refreshDossier, slotProgress, validationError,
 } from "../../_documents.js";
 
 const MAX_FILES_PER_REQUEST = 10;
@@ -90,8 +90,8 @@ async function receiveFiles({ request, env }, sql, link) {
   const files = form.getAll("file").filter(f => f instanceof File);
   if (!files.length) return validationError("file", "Vui lòng chọn file cần gửi");
   if (files.length > MAX_FILES_PER_REQUEST) return validationError("file", `Mỗi lần gửi tối đa ${MAX_FILES_PER_REQUEST} file`);
-  const name = String(form.get("uploader_name") || "").trim().slice(0, 100);
-  if (name.length < 2) return validationError("uploader_name", "Vui lòng nhập họ tên hoặc tên đơn vị gửi");
+  // Tên không bắt buộc để khách gửi nhanh bằng cách quét QR; vẫn ghi lại để phân biệt các lần gửi.
+  const name = String(form.get("uploader_name") || "").trim().slice(0, 100) || "Khách (không ghi tên)";
   const contact = String(form.get("uploader_contact") || "").trim().slice(0, 100) || null;
   let category = CATEGORIES.includes(String(form.get("category"))) ? String(form.get("category")) : "other";
   const slotKey = String(form.get("slot_key") || "") || null;
@@ -115,13 +115,21 @@ async function receiveFiles({ request, env }, sql, link) {
     return errorJson("Link đã đạt số file tối đa. Vui lòng liên hệ doanh nghiệp.", 409, "LINK_LIMIT_REACHED");
   }
 
+  // Khách không phải phân loại: đoán ô giấy tờ từ tên file, nhân viên kiểm tra khi duyệt.
+  let guessable = [];
+  if (!slotKey && link.dossier_id) {
+    const dossier = await sql`SELECT slots FROM doc_dossiers WHERE id = ${link.dossier_id} AND tenant_id = ${link.tenant_id}`;
+    guessable = dossier.length ? (typeof dossier[0].slots === "string" ? JSON.parse(dossier[0].slots) : dossier[0].slots) : [];
+  }
   const accepted = [];
   const rejected = [];
   for (const file of files) {
     let outcome;
+    const guess = slotKey ? null : guessSlot(file.name, guessable);
     try {
       outcome = await storeDocument(sql, env, link.tenant_id, file, {
-        dossierId: link.dossier_id, customerId: link.customer_id, category, slotKey, source: "portal", status: "pending",
+        dossierId: link.dossier_id, customerId: link.customer_id, category: guess ? guess.category : category,
+        slotKey: slotKey || guess?.key || null, source: "portal", status: "pending",
         uploaderName: name, uploaderContact: contact, linkId: link.id,
       });
     } catch (error) {

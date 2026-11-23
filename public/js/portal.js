@@ -1,10 +1,10 @@
-import { CATEGORY_LABELS, STATUS_LABELS, formatSize } from "./documents-format.js";
+import { STATUS_LABELS, formatSize } from "./documents-format.js";
 
 const $ = id => document.getElementById(id);
 // Token nằm ở fragment (#...) nên không bao giờ được gửi lên server, log hay header Referer.
 const token = decodeURIComponent(location.hash.slice(1));
 let info = null;
-let picked = [];
+let sending = 0;
 
 function show(name) {
   for (const id of ["state-loading", "state-error", "state-ready"]) $(id).hidden = id !== `state-${name}`;
@@ -36,158 +36,106 @@ async function load() {
     $("p-business").textContent = data.business_name || "";
     $("p-title").textContent = data.title;
     $("p-instructions").textContent = data.instructions || "";
-    for (const [value, label] of Object.entries(CATEGORY_LABELS)) {
-      if (data.categories.includes(value)) $("p-category").append(new Option(label, value));
-    }
-    $("p-category").value = "other";
-    $("p-hint").textContent = `${data.allowed_extensions.join(", ").toUpperCase()} • tối đa ${data.max_file_mb} MB/file • còn gửi được ${data.remaining} file`;
+    $("p-hint").textContent = `PDF, Word, Excel, ảnh • tối đa ${data.max_file_mb} MB/file`;
     $("p-files").accept = data.allowed_extensions.map(e => `.${e}`).join(",");
-    try { $("p-name").value = localStorage.getItem("portal_name") || ""; $("p-contact").value = localStorage.getItem("portal_contact") || ""; } catch { /* trình duyệt chặn storage */ }
-    renderSent(data.submissions);
-    renderSlots(data.slots || []);
-    renderPicked();
+    $("camera-wrap").hidden = !matchMedia("(pointer: coarse)").matches;   // chỉ hiện nút chụp ảnh trên điện thoại/máy tính bảng
+    try {
+      $("p-name").value = localStorage.getItem("portal_name") || ""; $("p-contact").value = localStorage.getItem("portal_contact") || "";
+      if ($("p-name").value) $("who").open = true;
+    } catch { /* trình duyệt chặn storage */ }
+    render();
     show("ready");
   } catch {
     fail("Không kết nối được", "Vui lòng kiểm tra mạng và tải lại trang.");
   }
 }
 
-const SLOT_UI = { approved: ["✓ Đã nhận", "green"], pending: ["⏳ Đang chờ duyệt", "orange"], rejected: ["✗ Cần gửi lại", "red"], missing: ["○ Chưa gửi", "secondary"] };
-function renderSlots(slots) {
-  $("slots-card").hidden = !slots.length;
-  $("form-title").hidden = !slots.length;
+const SLOT_UI = { approved: ["✓", "text-success"], pending: ["⏳", "text-orange"], rejected: ["✗", "text-danger"], missing: ["○", "text-secondary"] };
+function render() {
+  const slots = info.slots || [];
+  $("need-card").hidden = !slots.length;
   const required = slots.filter(s => s.required);
-  $("slots-progress").textContent = required.length ? `${required.filter(s => s.status === "approved").length}/${required.length} bắt buộc đã nhận` : "";
-  $("slots").replaceChildren(...slots.map(slot => {
-    const [text, color] = SLOT_UI[slot.status];
-    const row = el("div", "list-group-item");
-    const top = el("div", "d-flex justify-content-between align-items-start gap-2");
-    const label = el("div", "fw-medium", slot.label);
-    if (slot.required) label.append(el("span", "text-danger ms-1", "*"));
-    top.append(label, el("span", `badge bg-${color}-lt text-nowrap`, text));
-    row.append(top);
-    if (slot.reject_note) row.append(el("div", "text-danger small mt-1", `Lý do: ${slot.reject_note}`));
-    if (slot.status !== "approved") {
-      const input = el("input"); input.type = "file"; input.multiple = true; input.hidden = true;
-      input.accept = info.allowed_extensions.map(e => `.${e}`).join(",");
-      input.addEventListener("change", () => { const files = [...input.files]; input.value = ""; sendSlot(slot, files, btn); });
-      const btn = el("button", `btn btn-sm mt-2 ${slot.status === "missing" || slot.status === "rejected" ? "btn-primary" : ""}`, slot.status === "pending" ? "Gửi thêm file" : "Chọn file để gửi");
-      btn.type = "button"; btn.onclick = () => input.click();
-      row.append(input, btn);
-    }
-    return row;
+  $("need-progress").textContent = required.length ? `• đã nhận ${required.filter(s => s.status === "approved").length}/${required.length} bắt buộc` : "";
+  $("need").replaceChildren(...slots.map(slot => {
+    const [icon, color] = SLOT_UI[slot.status];
+    const li = el("li", "d-flex gap-2");
+    li.append(el("span", color, icon));
+    const body = el("div");
+    body.append(el("span", "", slot.label));
+    if (slot.required) body.append(el("span", "text-danger ms-1", "*"));
+    if (slot.status === "rejected") body.append(el("div", "text-danger small", `Cần gửi lại${slot.reject_note ? `: ${slot.reject_note}` : ""}`));
+    li.append(body);
+    return li;
   }));
-}
-
-// Gửi file cho đúng 1 ô giấy tờ: chọn xong là gửi luôn, không cần bấm thêm nút.
-async function sendSlot(slot, files, button) {
-  if ($("p-name").value.trim().length < 2) { $("p-name").focus(); $("p-name").reportValidity(); return; }
-  const problems = validateFiles(files);
-  if (problems.length) { alert(problems.join("\n")); return; }
-  if (!files.length) return;
-  button.disabled = true; const original = button.textContent; button.textContent = "Đang gửi…";
-  try { await submitFiles(files, slot.key); } finally { button.disabled = false; button.textContent = original; }
-}
-
-function renderSent(items) {
+  const items = info.submissions;
   $("sent").hidden = !items.length;
   const colors = { approved: "green", pending: "orange", rejected: "red" };
   $("sent-list").replaceChildren(...items.map(item => {
     const row = el("div", "list-group-item");
     const top = el("div", "d-flex justify-content-between gap-2");
-    top.append(el("span", "text-break", item.file_name), el("span", `badge bg-${colors[item.status] || "secondary"}-lt`, STATUS_LABELS[item.status] || item.status));
+    top.append(el("span", "text-break", item.file_name), el("span", `badge bg-${colors[item.status] || "secondary"}-lt text-nowrap align-self-start`, STATUS_LABELS[item.status] || item.status));
     row.append(top);
     if (item.status === "rejected" && item.review_note) row.append(el("div", "text-danger small mt-1", `Cần gửi lại: ${item.review_note}`));
     return row;
   }));
 }
 
-function renderPicked() {
-  $("picked").replaceChildren(...picked.map((file, index) => {
-    const li = el("li", "d-flex justify-content-between align-items-center py-1");
-    li.append(el("span", "text-break", `${file.name} (${formatSize(file.size)})`));
-    const remove = el("button", "btn btn-sm btn-ghost-danger", "Bỏ");
-    remove.type = "button";
-    remove.onclick = () => { picked.splice(index, 1); renderPicked(); };
-    li.append(remove);
-    return li;
-  }));
-  $("p-submit").disabled = !picked.length;
+function checkFile(file) {
+  const ext = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
+  if (!info.allowed_extensions.includes(ext)) return "loại file không được hỗ trợ";
+  if (!file.size) return "file rỗng";
+  if (file.size > info.max_file_mb * 1024 * 1024) return `lớn hơn ${info.max_file_mb} MB`;
+  return null;
 }
 
-function validateFiles(list) {
-  const maxBytes = info.max_file_mb * 1024 * 1024;
-  const messages = [];
-  for (const file of list) {
-    const ext = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
-    if (!info.allowed_extensions.includes(ext)) messages.push(`${file.name}: loại file không được hỗ trợ`);
-    else if (file.size > maxBytes) messages.push(`${file.name}: vượt quá ${info.max_file_mb} MB`);
-    else if (!file.size) messages.push(`${file.name}: file rỗng`);
+// Chọn xong là gửi luôn, từng file một để biết file nào lỗi.
+async function sendFiles(list) {
+  const files = [...list];
+  if (!files.length) return;
+  const name = $("p-name").value.trim();
+  try { localStorage.setItem("portal_name", name); localStorage.setItem("portal_contact", $("p-contact").value); } catch { /* bỏ qua */ }
+  $("progress").hidden = false;
+  const rows = files.map(file => {
+    const row = el("li", "list-group-item d-flex justify-content-between gap-2");
+    const label = el("span", "text-break", `${file.name} (${formatSize(file.size)})`);
+    const state = el("span", "text-nowrap text-secondary", "Đang chờ…");
+    row.append(label, state);
+    $("progress").prepend(row);
+    return { file, state };
+  });
+  sending++;
+  for (const { file, state } of rows) {
+    const problem = checkFile(file);
+    if (problem) { state.textContent = `✗ ${problem}`; state.className = "text-danger"; continue; }
+    state.textContent = "Đang gửi…";
+    const form = new FormData();
+    form.append("file", file);
+    form.set("uploader_name", name);
+    form.set("uploader_contact", $("p-contact").value);
+    try {
+      const { res, data } = await call("POST", form);
+      if (res.status === 410) { fail("Link không còn hiệu lực", data.message); return; }
+      if (res.ok && data.accepted?.length) { state.textContent = "✓ Đã gửi"; state.className = "text-success"; }
+      else {
+        const why = data.rejected?.[0]?.message || data.details?.[0]?.message || data.message || `Lỗi ${res.status}`;
+        state.textContent = `✗ ${why}`; state.className = "text-danger";
+      }
+    } catch {
+      state.textContent = "✗ Mất kết nối, thử lại"; state.className = "text-danger";
+    }
   }
-  if (list.length > info.max_files_per_request) messages.push(`Mỗi lần gửi tối đa ${info.max_files_per_request} file`);
-  return messages;
+  sending--;
+  const refreshed = await call("GET");
+  if (refreshed.res.ok) { info = refreshed.data; render(); }
 }
 
-function addFiles(list) {
-  const limit = info.max_files_per_request;
-  const maxBytes = info.max_file_mb * 1024 * 1024;
-  const messages = [];
-  for (const file of list) {
-    const ext = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
-    if (!info.allowed_extensions.includes(ext)) messages.push(`${file.name}: loại file không được hỗ trợ`);
-    else if (file.size > maxBytes) messages.push(`${file.name}: vượt quá ${info.max_file_mb} MB`);
-    else if (!file.size) messages.push(`${file.name}: file rỗng`);
-    else if (picked.length >= limit) messages.push(`Mỗi lần gửi tối đa ${limit} file`);
-    else picked.push(file);
-  }
-  $("p-msg").className = "mt-2 mb-0 text-danger";
-  $("p-msg").textContent = [...new Set(messages)].join("\n");
-  renderPicked();
+for (const id of ["p-files", "p-camera"]) {
+  $(id).addEventListener("change", event => { const files = [...event.target.files]; event.target.value = ""; sendFiles(files); });
 }
-
-$("p-files").addEventListener("change", event => { addFiles([...event.target.files]); event.target.value = ""; });
 const drop = $("drop");
 for (const type of ["dragenter", "dragover"]) drop.addEventListener(type, event => { event.preventDefault(); drop.classList.add("over"); });
 for (const type of ["dragleave", "drop"]) drop.addEventListener(type, event => { event.preventDefault(); drop.classList.remove("over"); });
-drop.addEventListener("drop", event => addFiles([...event.dataTransfer.files]));
-
-async function submitFiles(files, slotKey) {
-  const form = new FormData();
-  for (const file of files) form.append("file", file);
-  form.set("uploader_name", $("p-name").value);
-  form.set("uploader_contact", $("p-contact").value);
-  if (slotKey) form.set("slot_key", slotKey); else form.set("category", $("p-category").value);
-  try { localStorage.setItem("portal_name", $("p-name").value); localStorage.setItem("portal_contact", $("p-contact").value); } catch { /* bỏ qua */ }
-  $("p-msg").className = "mt-2 mb-0 text-secondary";
-  $("p-msg").textContent = "Đang gửi…";
-  try {
-    const { res, data } = await call("POST", form);
-    if (res.status === 410) return fail("Link không còn hiệu lực", data.message);
-    if (!res.ok && !data.rejected) throw new Error(data.details?.[0]?.message || data.message || `Lỗi ${res.status}`);
-    const errors = (data.rejected || []).map(r => `${r.file_name}: ${r.message}`);
-    const okCount = data.accepted?.length || 0;
-    if (!slotKey) {
-      const failedNames = new Set((data.rejected || []).map(r => r.file_name));
-      picked = picked.filter(file => failedNames.has(file.name));
-    }
-    $("p-msg").className = errors.length ? "mt-2 mb-0 text-danger" : "mt-2 mb-0 text-success";
-    $("p-msg").textContent = [okCount ? `Đã gửi ${okCount} file. Doanh nghiệp sẽ xem xét và phản hồi nếu cần bổ sung.` : "", ...errors].filter(Boolean).join("\n");
-    renderPicked();
-    const refreshed = await call("GET");
-    if (refreshed.res.ok) { info = refreshed.data; renderSent(info.submissions); renderSlots(info.slots || []); }
-  } catch (error) {
-    $("p-msg").className = "mt-2 mb-0 text-danger";
-    $("p-msg").textContent = error.message;
-    renderPicked();
-  }
-}
-
-$("form").addEventListener("submit", async event => {
-  event.preventDefault();
-  if (!picked.length) return;
-  if ($("p-name").value.trim().length < 2) { $("p-name").focus(); $("p-name").reportValidity(); return; }
-  $("p-submit").disabled = true;
-  await submitFiles(picked, null);
-});
+drop.addEventListener("drop", event => sendFiles(event.dataTransfer.files));
+window.addEventListener("beforeunload", event => { if (sending) { event.preventDefault(); event.returnValue = ""; } });
 
 load();

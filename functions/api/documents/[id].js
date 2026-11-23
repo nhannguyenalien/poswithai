@@ -37,7 +37,7 @@ export async function onRequest(context) {
     try { body = await context.request.json(); } catch { return errorJson("JSON không hợp lệ", 400, "INVALID_JSON"); }
     const title = body.title === undefined ? doc.title : String(body.title).trim().slice(0, 200);
     if (!title) return validationError("title", "Tiêu đề không được để trống");
-    const category = body.category === undefined ? doc.category : String(body.category);
+    let category = body.category === undefined ? doc.category : String(body.category);
     if (!CATEGORIES.includes(category)) return validationError("category", "Loại tài liệu không hợp lệ");
     const dossierId = body.dossier_id === undefined ? doc.dossier_id : (body.dossier_id || null);
     let customerId = body.customer_id === undefined ? doc.customer_id : (body.customer_id || null);
@@ -55,7 +55,9 @@ export async function onRequest(context) {
     if (slotKey) {
       const d = await sql`SELECT slots FROM doc_dossiers WHERE id = ${dossierId} AND tenant_id = ${auth.tenantId}`;
       const slots = d.length ? (typeof d[0].slots === "string" ? JSON.parse(d[0].slots) : d[0].slots) : [];
-      if (!slots.some(s => s.key === slotKey)) return validationError("slot_key", "Loại giấy tờ không thuộc hồ sơ này");
+      const picked = slots.find(s => s.key === slotKey);
+      if (!picked) return validationError("slot_key", "Loại giấy tờ không thuộc hồ sơ này");
+      if (body.category === undefined && slotKey !== doc.slot_key) category = picked.category;
     }
     await sql`
       UPDATE documents SET title = ${title}, category = ${category}, dossier_id = ${dossierId}, slot_key = ${slotKey},

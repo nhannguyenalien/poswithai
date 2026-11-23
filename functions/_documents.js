@@ -229,6 +229,24 @@ export async function getTemplate(sql, tenantId, refType) {
   return DEFAULT_TEMPLATES[refType] || [];
 }
 
+// Đoán ô giấy tờ từ tên file khách gửi (nhân viên vẫn kiểm tra và sửa được trước khi duyệt).
+const SLOT_HINTS = {
+  id_document: /cccd|cmnd|can cuoc|chung minh|passport|ho chieu|gpkd|dang ky kinh doanh/,
+  contract: /hop dong|contract|phu luc|cam ket/,
+  weighing: /phieu can|can vang|kiem dinh/,
+  delivery: /giao nhan|ban giao|bien ban/,
+  invoice: /hoa don|invoice|vat/,
+  payment: /thanh toan|chuyen khoan|ủy nhiệm|uy nhiem|payment|sao ke|bien lai|phieu thu|phieu chi/,
+};
+export function guessSlot(fileName, slots) {
+  const text = String(fileName).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/[^a-z0-9]+/g, " ");
+  for (const slot of slots) {
+    const hint = SLOT_HINTS[slot.key];
+    if (hint && hint.test(text)) return slot;
+  }
+  return null;
+}
+
 /** Tìm giao dịch gốc để lấy khách hàng + nhãn hiển thị. null nếu không thuộc cửa hàng này. */
 export async function resolveRef(sql, tenantId, refType, refId) {
   let rows;

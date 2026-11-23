@@ -164,7 +164,7 @@
 <!-- Tạo link thu thập -->
 <dialog id="dlg-link"><form method="dialog" id="form-link">
   <h3>Tạo link thu thập file</h3>
-  <p class="text-secondary">Khách mở link, không cần đăng nhập, và gửi file vào hồ sơ này. File khách gửi sẽ ở trạng thái <b>chờ duyệt</b>.</p>
+  <p class="text-secondary">Khách mở link hoặc quét mã QR (không cần đăng nhập) và gửi file vào hồ sơ này, không cần phân loại. File khách gửi ở trạng thái <b>chờ duyệt</b>.</p>
   <div class="mb-3"><label class="form-label">Tiêu đề hiển thị cho khách</label><input id="l-title" class="form-control" maxlength="200"/></div>
   <div class="mb-3"><label class="form-label">Hướng dẫn cho khách</label><textarea id="l-instr" class="form-control" rows="3" maxlength="1000" placeholder="VD: Vui lòng gửi bản scan CCCD 2 mặt và giấy đăng ký kinh doanh."></textarea></div>
   <div class="row g-2 mb-3">
@@ -174,7 +174,12 @@
   <div id="l-result" hidden class="mb-3">
     <div class="alert alert-warning mb-2">Link chỉ hiển thị <b>một lần</b>. Hãy sao chép và gửi cho khách ngay.</div>
     <div class="link-box" id="l-url"></div>
-    <button type="button" class="btn btn-sm mt-2" id="l-copy">Sao chép link</button>
+    <div class="d-flex flex-wrap gap-2 mt-2"><button type="button" class="btn btn-sm" id="l-copy">Sao chép link</button></div>
+    <div id="l-qr-wrap" class="text-center mt-3" hidden>
+      <canvas id="l-qr" width="260" height="260" aria-label="Mã QR của link"></canvas>
+      <div class="text-secondary small mb-2">Khách quét mã này bằng camera điện thoại là mở được trang gửi file</div>
+      <div class="btn-list justify-content-center"><button type="button" class="btn btn-sm" id="l-qr-save">Tải ảnh QR</button><button type="button" class="btn btn-sm" id="l-qr-print">In phiếu QR</button></div>
+    </div>
   </div>
   <p id="l-msg" class="text-danger" role="alert"></p>
   <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Đóng</button><button class="btn btn-primary" id="l-submit">Tạo link</button></div>
