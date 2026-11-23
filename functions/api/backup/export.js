@@ -20,6 +20,7 @@ export async function onRequest(context) {
     status: 200,
     headers: {
       "Content-Type": "application/json",
+      "Cache-Control": "no-store",
       "Content-Disposition": `attachment; filename="pos-backup-${auth.tenantId}-${new Date().toISOString().slice(0,10)}.json"`,
       "Access-Control-Allow-Origin": "*",
     },
@@ -27,22 +28,14 @@ export async function onRequest(context) {
 }
 
 export async function buildBackup(sql, tenantId) {
-  const data = {};
-  const idSets = {}; // table name -> Set(id đã export) — dùng để lọc bảng con theo bảng cha
-
-  for (const t of BACKUP_TABLES) {
-    let rows;
-    if (t.tenantFilter) {
-      rows = await sql(`SELECT * FROM ${t.name} WHERE tenant_id = $1`, [tenantId]);
-    } else {
-      const parentIds = [...(idSets[t.parentTable] || [])];
-      rows = parentIds.length
-        ? await sql(`SELECT * FROM ${t.name} WHERE ${t.parentKey} = ANY($1)`, [parentIds])
-        : [];
-    }
-    data[t.name] = rows;
-    idSets[t.name] = new Set(rows.map(r => r.id).filter(Boolean));
-  }
+  // One consistent snapshot, including parent and child tables.
+  const results = await sql.transaction(BACKUP_TABLES.map(t => sql(
+    t.tenantFilter
+      ? `SELECT * FROM ${t.name} WHERE tenant_id = $1`
+      : `SELECT * FROM ${t.name} WHERE ${t.parentKey} IN (SELECT id FROM ${t.parentTable} WHERE tenant_id = $1)`,
+    [tenantId]
+  )), { isolationLevel: 'RepeatableRead', readOnly: true });
+  const data = Object.fromEntries(BACKUP_TABLES.map((t,i) => [t.name,results[i]]));
 
   return {
     version: BACKUP_VERSION,

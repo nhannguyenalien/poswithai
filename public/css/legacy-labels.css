@@ -1,0 +1,9 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Montserrat:wght@100..900&family=Noto+Sans:wght@100..900&family=Open+Sans:wght@300..800&family=Oswald:wght@200..700&family=Work+Sans:wght@100..900&display=swap');
+.legacy-label{position:relative;overflow:hidden;box-sizing:border-box;background:white;color:black;font-weight:750;line-height:1.1;break-after:page;margin:8px;outline:1px dashed #999}
+.legacy-field{position:absolute;min-height:1em;line-height:1.1}
+.legacy-field span{font-weight:600;display:inline-block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;line-height:1.1}
+.legacy-address p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:0;padding:0}
+@media print{html,body{margin:0!important;padding:0!important;background:white}.screen{display:none!important}.legacy-label{margin:0;outline:0}.legacy-label:last-child{break-after:auto}}
+
+.legacy-label-option2 .legacy-field{display:flex;align-items:center;font-weight:550}
+.legacy-label-option2 .legacy-field span{display:flex;align-items:center;font-weight:450;line-height:1}

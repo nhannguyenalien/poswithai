@@ -6,6 +6,8 @@
 import { renderUserInfo, logout } from "/js/auth.js";
 
 const NAV = [
+  { href: "/documents.html", icon: "📁", label: "Kho văn bản" },
+  { href: "/legacy-invoices.html", icon: "🗃️", label: "Chứng từ POS cũ" },
   { href: "/dashboard.html",            icon: "📊", label: "Tổng quan" },
   { href: "/orders.html",           icon: "🧾", label: "Bán lẻ POS" },
   { href: "/orders-wholesale.html", icon: "📦", label: "Bán sỉ" },
@@ -19,7 +21,9 @@ const NAV = [
   "divider",
   { href: "/gold-prices.html",      icon: "💰", label: "Giá Vàng" },
   { href: "/gold-orders.html",      icon: "📝", label: "Gia Công" },
+  { href: "/gold-sales.html",       icon: "🧾", label: "HĐ lẻ / Gia công" },
   { href: "/gold-invoices.html",    icon: "📋", label: "HĐ Vàng" },
+  { href: "/gold-debts.html",       icon: "💳", label: "Công nợ khách" },
   { href: "/api-tokens.html",       icon: "🔑", label: "API" },
   { href: "/api-docs.html",         icon: "📖", label: "Docs API / MCP" },
   { href: "/backup.html",           icon: "💾", label: "Sao lưu" },

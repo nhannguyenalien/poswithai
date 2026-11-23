@@ -147,6 +147,17 @@
                     <input id="einvoice_serial" type="text" class="form-control" placeholder="VD: C25TAA"/>
                   </div>
                 </div>
+                <div class="row g-2 mt-1">
+                  <div class="col-6">
+                    <label class="form-label">Mẫu số hóa đơn gia công</label>
+                    <input id="einvoice_processing_pattern" type="text" class="form-control" placeholder="Nhập mẫu số đã đăng ký"/>
+                  </div>
+                  <div class="col-6">
+                    <label class="form-label">Ký hiệu hóa đơn gia công</label>
+                    <input id="einvoice_processing_serial" type="text" class="form-control" placeholder="Nhập ký hiệu đã đăng ký"/>
+                  </div>
+                  <div class="col-12 text-muted small">HĐ lẻ / Gia công: bán lẻ dùng cấu hình phía trên; gia công bắt buộc có cấu hình riêng. Hiện hỗ trợ mẫu số 2.</div>
+                </div>
                 <div class="mb-3 mt-2">
                   <label class="form-label">Hình thức thanh toán mặc định</label>
                   <input id="einvoice_payment_method" type="text" class="form-control" placeholder="Tiền mặt/Chuyển khoản"/>
@@ -237,6 +248,7 @@ const FIELD_KEYS = [
   "low_stock_threshold","receipt_width","currency","receipt_footer","knowledge_worker_api_key",
   "einvoice_provider","einvoice_base_url","einvoice_username","einvoice_password",
   "einvoice_pattern","einvoice_serial","einvoice_payment_method",
+  "einvoice_processing_pattern","einvoice_processing_serial",
   "einvoice_vat_rate_cong","einvoice_vat_rate_vang"
 ];
 const CHECKBOX_KEYS = ["show_support_qr_retail", "show_support_qr_wholesale", "show_support_qr_gold_order"];

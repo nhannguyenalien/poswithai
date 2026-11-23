@@ -118,3 +118,35 @@ export async function s3DeleteObject(cfg, key) {
 export function isS3Configured(env) {
   return !!(env.S3_BUCKET && env.S3_REGION && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY);
 }
+
+/**
+ * Tải 1 object từ bucket private bằng request đã ký (header Authorization).
+ * Trả về Response gốc của storage (body stream) để route tự stream về client,
+ * nên bucket không cần public và URL storage không lộ ra ngoài.
+ */
+export async function s3GetObject(cfg, key) {
+  const { bucket, region, accessKeyId, secretAccessKey } = cfg;
+  const host = cfg.endpoint ? new URL(cfg.endpoint).host : `${bucket}.s3.${region}.amazonaws.com`;
+  const url = cfg.endpoint
+    ? `${cfg.endpoint.replace(/\/$/, "")}/${bucket}/${key}`
+    : `https://${host}/${key}`;
+  const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const payloadHash = await sha256Hex("");
+  const canonicalUri = cfg.endpoint ? `/${bucket}/${key}` : `/${key}`;
+  const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+  const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+  const canonicalRequest = ["GET", canonicalUri, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
+  const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, credentialScope, await sha256Hex(canonicalRequest)].join("\n");
+  const kDate = await hmac(new TextEncoder().encode(`AWS4${secretAccessKey}`), dateStamp);
+  const kRegion = await hmac(kDate, region);
+  const kService = await hmac(kRegion, "s3");
+  const kSigning = await hmac(kService, "aws4_request");
+  const signature = toHex(await hmac(kSigning, stringToSign));
+  const authorization = `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  return fetch(url, {
+    method: "GET",
+    headers: { "x-amz-content-sha256": payloadHash, "x-amz-date": amzDate, Authorization: authorization },
+  });
+}

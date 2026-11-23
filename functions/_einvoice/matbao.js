@@ -31,21 +31,20 @@ async function callApi(baseUrl, path, payload) {
   return data;
 }
 
-async function getFkey(config) {
+export async function getFkey(config) {
   const data = await callApi(config.base_url, "/api/v2/invoice/GetFkey", {
     ApiUserName: config.username,
     ApiPassword: config.password,
     ApiInvPattern: config.pattern,
     ApiInvSerial: config.serial,
   });
+  if (!data.fkey) throw new Error("Mắt Bão không trả mã tra cứu");
   return data.fkey;
 }
 
 // payload chuẩn hoá xem functions/_einvoice/index.js#buildInvoicePayload
-export async function issue(config, payload) {
-  const fkey = await getFkey(config);
-
-  const data = await callApi(config.base_url, "/api/v2/invoice/importAndPublishInv", {
+export function buildRequest(config, payload, fkey) {
+  return {
     ApiUserName: config.username,
     ApiPassword: config.password,
     ApiInvPattern: config.pattern,
@@ -60,7 +59,7 @@ export async function issue(config, payload) {
     ArisingDate: payload.arisingDate, // dd/MM/yyyy
     Total: payload.total,
     DiscountAmount: payload.discountAmount || 0,
-    VATAmount: payload.vatAmount,
+    ...(payload.salesInvoice ? {} : { VATAmount: payload.vatAmount }),
     Amount: payload.amount,
     AmountInWords: payload.amountInWords,
     Note: payload.note || "",
@@ -73,16 +72,20 @@ export async function issue(config, payload) {
       Discount: 0,
       DiscountAmount: 0,
       ProdPrice: p.price,
-      VATRate: p.vatRate,
-      VATAmount: p.vatAmount,
+      ...(payload.salesInvoice ? { Extra: p.extra || "" } : { VATRate: p.vatRate, VATAmount: p.vatAmount }),
       Total: p.total,
       Amount: p.amount,
       Remark: "",
       ProdAttr: 1, // 1 = Hàng hóa/dịch vụ
     })),
-  });
+  };
+}
 
+export async function issue(config, payload) {
+  const fkey = config.fkey || await getFkey(config);
+  const data = await callApi(config.base_url, "/api/v2/invoice/importAndPublishInv", buildRequest(config, payload, fkey));
   const result = data.data?.[0] || {};
+  if (result.InvNo == null || !String(result.InvNo).trim()) throw new Error("Chưa xác nhận được số hóa đơn; cần tra cứu Mắt Bão bằng mã đã lưu trước khi phát hành lại");
   const pdf = await downloadPdf(config, fkey).catch(() => null);
 
   return {
@@ -113,4 +116,16 @@ export async function cancel(config, fkey) {
     fkey,
   });
   return true;
+}
+
+// Tra cứu hóa đơn theo mã tra cứu (fkey) để đối soát hóa đơn không rõ kết quả; chỉ đọc.
+export async function lookup(config, fkey) {
+  const data = await callApi(config.base_url, "/api/v2/invoice/GetInvoiceNoByMultiFkey", {
+    ApiUserName: config.username,
+    ApiPassword: config.password,
+    ApiInvPattern: config.pattern,
+    ApiInvSerial: config.serial,
+    fkey: [fkey],
+  });
+  return data.data?.[0] || null;
 }

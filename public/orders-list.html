@@ -429,7 +429,20 @@ function renderDetail(data) {
   if (order.status === "pending") {
     footerBtns.push(`<button class="btn btn-outline-success" onclick='changeStatus("${order.id}", "completed", ${moneyDebt}, ${goldDebt99})'>✓ Đánh dấu hoàn thành</button>`);
   }
+  if (order.order_type === "wholesale" && ["pending", "completed"].includes(order.status)) {
+    footerBtns.push(`<button id="delete-wholesale-order" class="btn btn-outline-danger">🗑️ Xóa hóa đơn sỉ</button>`);
+  }
   document.getElementById("d-footer").innerHTML = footerBtns.join("");
+  document.getElementById("delete-wholesale-order")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    if (!confirm(`Xóa hóa đơn sỉ ${order.order_number}?\n\nHóa đơn sẽ chuyển sang Đã huỷ và hoàn lại hàng đã trừ kho. Lịch sử hóa đơn và thanh toán vẫn được lưu để đối soát; thao tác này không tự hoàn tiền hoặc hủy hóa đơn VAT đã phát hành.`)) return;
+    button.disabled = true;
+    try {
+      await window.changeStatus(order.id, "cancelled", moneyDebt, goldDebt99, order.customer_id || "", order.order_number);
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   // "Huỷ đơn" là thao tác phá huỷ — tách riêng vào menu "⋮ Khác" trên header thay vì
   // nằm cạnh các nút thao tác thường dùng, để tránh bấm nhầm khi xem nhanh hoá đơn.
@@ -447,7 +460,9 @@ function renderDetail(data) {
 window.printInvoiceA4 = printInvoiceA4;
 window.printPurchaseVoucher = printPurchaseVoucher;
 
+let changingOrderStatus = false;
 window.changeStatus = async function(orderId, status, moneyDebtRemaining = 0, goldDebtRemaining = 0, customerId = "", orderNumber = "") {
+  if (changingOrderStatus) return;
   // "Hoàn thành" chỉ nên dùng khi đã thu/hoàn đủ — nếu còn nợ thật (tiền hoặc vàng) mà
   // vẫn bấm, số nợ KHÔNG biến mất (API tra cứu công nợ tính theo total-paid thật, không
   // tin vào status), nhưng dễ gây hiểu lầm "đơn này xong rồi" nên phải cảnh báo rõ trước.
@@ -471,6 +486,7 @@ window.changeStatus = async function(orderId, status, moneyDebtRemaining = 0, go
     const labels = { completed: "đánh dấu hoàn thành", cancelled: "huỷ" };
     if (!confirm(`Xác nhận ${labels[status] || status} đơn này?`)) return;
   }
+  changingOrderStatus = true;
   try {
     let createdAdjustmentId = null;
     if (preserveDebt) {
@@ -493,6 +509,7 @@ window.changeStatus = async function(orderId, status, moneyDebtRemaining = 0, go
     await openDetail(orderId);
     loadOrders();
   } catch (err) { alert(err.message); }
+  finally { changingOrderStatus = false; }
 };
 
 // ── THU TIỀN / HOÀN TIỀN ─────────────────────────────────

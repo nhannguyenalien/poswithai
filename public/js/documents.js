@@ -1,0 +1,436 @@
+import { api } from "./api.js";
+import { requireLogin, getAuthHeaders } from "./auth.js";
+import { initSidebar } from "./sidebar.js";
+import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize } from "./documents-format.js";
+
+requireLogin();
+initSidebar();
+
+const $ = id => document.getElementById(id);
+const fmtDate = v => (v ? new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" }) : "");
+
+/** Tạo phần tử DOM an toàn: mọi dữ liệu người dùng đi qua textContent, không dùng innerHTML. */
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "class") el.className = value;
+    else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (value !== undefined && value !== null && value !== false) el.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat()) if (child !== null && child !== undefined && child !== false) el.append(child.nodeType ? child : document.createTextNode(String(child)));
+  return el;
+}
+const td = (...children) => h("td", {}, ...children);
+const badge = (text, color) => h("span", { class: `badge bg-${color}-lt` }, text);
+const STATUS_COLORS = { approved: "green", pending: "orange", rejected: "red", open: "blue", closed: "secondary" };
+
+function say(text, kind = "info") {
+  const box = $("message");
+  box.className = `alert alert-${kind}`;
+  box.textContent = text;
+  box.hidden = !text;
+  if (text && kind !== "danger") setTimeout(() => { if (box.textContent === text) box.hidden = true; }, 5000);
+}
+const fail = error => say(error?.message || String(error), "danger");
+
+// ── Dialog helpers ───────────────────────────────────────────────────────────
+for (const dlg of document.querySelectorAll("dialog")) {
+  dlg.addEventListener("click", event => { if (event.target.closest("[data-close]") || event.target === dlg) dlg.close(); });
+}
+
+// ── Chọn khách hàng (datalist + tra cứu từ API) ──────────────────────────────
+const customerIndex = new Map(); // nhãn hiển thị → id
+function labelFor(c, taken) {
+  let label = c.phone ? `${c.name} — ${c.phone}` : c.name;
+  if (taken.has(label) && taken.get(label) !== c.id) label = `${label} (#${c.id.slice(0, 6)})`;
+  return label;
+}
+function bindCustomerPicker(input, listId) {
+  const list = $(listId);
+  let timer;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const term = input.value.trim();
+      if (term.length < 1 || customerIndex.has(input.value)) return;
+      try {
+        const data = await api.get(`/api/customers?${new URLSearchParams({ search: term, limit: 15 })}`);
+        list.replaceChildren();
+        for (const c of data.customers || []) {
+          const label = labelFor(c, customerIndex);
+          customerIndex.set(label, c.id);
+          list.append(h("option", { value: label }));
+        }
+      } catch { /* gợi ý khách là tiện ích, lỗi mạng không chặn thao tác */ }
+    }, 250);
+  });
+}
+function customerId(input) {
+  const value = input.value.trim();
+  return value ? customerIndex.get(value) || null : "";
+}
+function customerOrError(input, msgEl) {
+  const id = customerId(input);
+  if (id === null) { msgEl.textContent = "Chọn khách hàng từ danh sách gợi ý"; return undefined; }
+  return id;
+}
+for (const [inputId, listId] of [["f-customer", "dl-f-customer"], ["d-customer", "dl-d-customer"], ["u-customer", "dl-u-customer"], ["ds-customer", "dl-ds-customer"], ["e-customer", "dl-e-customer"]]) {
+  bindCustomerPicker($(inputId), listId);
+}
+function setCustomerInput(input, id, name) {
+  input.value = "";
+  if (id && name) { customerIndex.set(name, id); input.value = name; }
+}
+
+// ── Danh mục tĩnh ────────────────────────────────────────────────────────────
+function fillSelect(select, labels, { keepFirst = true } = {}) {
+  if (!keepFirst) select.replaceChildren();
+  for (const [value, label] of Object.entries(labels)) select.append(h("option", { value }, label));
+}
+fillSelect($("f-category"), CATEGORY_LABELS);
+fillSelect($("u-category"), CATEGORY_LABELS, { keepFirst: false });
+fillSelect($("e-category"), CATEGORY_LABELS, { keepFirst: false });
+fillSelect($("ds-ref-type"), REF_TYPE_LABELS);
+
+async function loadDossierOptions(select, current) {
+  while (select.options.length > 1) select.remove(1);
+  try {
+    const data = await api.get("/api/dossiers?limit=100&status=open");
+    const seen = new Set();
+    for (const d of data.items) { seen.add(d.id); select.append(h("option", { value: d.id }, `${d.code} — ${d.name}`)); }
+    if (current && !seen.has(current.id)) select.append(h("option", { value: current.id }, `${current.code} — ${current.name}`));
+  } catch (error) { fail(error); }
+  select.value = current?.id || "";
+}
+
+// ── Xem / tải tài liệu (file private → lấy bằng token, không có URL công khai) ───
+async function fetchFile(doc, inline) {
+  const res = await fetch(`/api/documents/${encodeURIComponent(doc.id)}/file${inline ? "?inline=1" : ""}`, { headers: getAuthHeaders() });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || `Lỗi ${res.status}`);
+  return res.blob();
+}
+async function downloadDoc(doc) {
+  try {
+    const url = URL.createObjectURL(await fetchFile(doc, false));
+    const a = h("a", { href: url, download: doc.file_name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (error) { fail(error); }
+}
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = h("script", { src });
+    s.onload = resolve; s.onerror = () => reject(new Error(`Không tải được ${src}`));
+    document.head.append(s);
+  });
+}
+let viewerUrl = null;
+$("dlg-viewer").addEventListener("close", () => { if (viewerUrl) URL.revokeObjectURL(viewerUrl); viewerUrl = null; $("viewer-body").replaceChildren(); });
+async function viewDoc(doc) {
+  const body = $("viewer-body");
+  body.replaceChildren(h("p", { class: "p-3" }, "Đang tải…"));
+  $("v-title").textContent = doc.title || doc.file_name;
+  $("v-download").onclick = () => downloadDoc(doc);
+  $("dlg-viewer").showModal();
+  try {
+    const blob = await fetchFile(doc, true);
+    body.replaceChildren();
+    if (doc.mime_type === "application/pdf") {
+      viewerUrl = URL.createObjectURL(blob);
+      body.append(h("iframe", { src: viewerUrl, title: doc.file_name }));
+    } else if (doc.mime_type.startsWith("image/")) {
+      viewerUrl = URL.createObjectURL(blob);
+      body.append(h("img", { src: viewerUrl, alt: doc.file_name }));
+    } else if (doc.file_name.toLowerCase().endsWith(".docx")) {
+      try {
+        if (!window.JSZip) await loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js");
+        if (!window.docx) await loadScript("https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js");
+        await window.docx.renderAsync(blob, body);
+      } catch {
+        body.replaceChildren(h("p", { class: "p-3" }, "Không xem trước được file Word này. Hãy bấm “Tải về”."));
+      }
+    } else {
+      body.replaceChildren(h("p", { class: "p-3" }, "Loại file này không xem trước được trên trình duyệt. Hãy bấm “Tải về”."));
+    }
+  } catch (error) { body.replaceChildren(h("p", { class: "p-3 text-danger" }, error.message)); }
+}
+
+// ── Hàng tài liệu ────────────────────────────────────────────────────────────
+function docRow(doc, { onChange, reviewMode = false }) {
+  const actions = h("div", { class: "btn-list flex-nowrap" },
+    h("button", { class: "btn btn-sm", onclick: () => viewDoc(doc) }, "Xem"),
+    h("button", { class: "btn btn-sm", onclick: () => downloadDoc(doc) }, "Tải"),
+  );
+  if (doc.status === "pending" || reviewMode) {
+    actions.append(
+      h("button", { class: "btn btn-sm btn-success", onclick: () => review(doc, "approve", onChange) }, "Duyệt"),
+      h("button", { class: "btn btn-sm btn-outline-danger", onclick: () => askReject(doc, onChange) }, "Từ chối"),
+    );
+  } else if (doc.status === "rejected") {
+    actions.append(h("button", { class: "btn btn-sm", onclick: () => review(doc, "approve", onChange) }, "Duyệt lại"));
+  }
+  actions.append(
+    h("button", { class: "btn btn-sm", onclick: () => openEditDoc(doc, onChange) }, "Sửa"),
+    h("button", { class: "btn btn-sm btn-outline-danger", onclick: () => removeDoc(doc, onChange) }, "Xoá"),
+  );
+  const source = doc.source === "portal" ? h("div", { class: "text-secondary small" }, `Khách gửi: ${doc.uploader_name || "—"}${doc.uploader_contact ? ` (${doc.uploader_contact})` : ""}`) : null;
+  const note = doc.review_note ? h("div", { class: "text-secondary small" }, `Ghi chú: ${doc.review_note}`) : null;
+  return h("tr", {},
+    td(h("div", { class: "fw-medium" }, doc.title || doc.file_name), h("div", { class: "text-secondary small" }, doc.file_name), source),
+    td(doc.customer_name || "—"),
+    td(doc.dossier_code ? h("span", {}, `${doc.dossier_code}`) : "—"),
+    td(CATEGORY_LABELS[doc.category] || doc.category),
+    td(formatSize(Number(doc.size_bytes))),
+    td(badge(STATUS_LABELS[doc.status] || doc.status, STATUS_COLORS[doc.status] || "secondary"), note),
+    td(fmtDate(doc.created_at)),
+    td(actions),
+  );
+}
+
+async function review(doc, action, onChange) {
+  try { await api.post(`/api/documents/${encodeURIComponent(doc.id)}/review`, { action }); say(action === "approve" ? "Đã duyệt tài liệu" : "Đã từ chối", "success"); await onChange(); }
+  catch (error) { fail(error); }
+}
+let rejectTarget = null;
+function askReject(doc, onChange) {
+  rejectTarget = { doc, onChange };
+  $("r-file").textContent = doc.file_name;
+  $("r-note").value = "";
+  $("dlg-reject").showModal();
+}
+$("form-reject").addEventListener("submit", async event => {
+  event.preventDefault();
+  const { doc, onChange } = rejectTarget;
+  try {
+    await api.post(`/api/documents/${encodeURIComponent(doc.id)}/review`, { action: "reject", note: $("r-note").value });
+    $("dlg-reject").close(); say("Đã từ chối tài liệu", "success"); await onChange();
+  } catch (error) { fail(error); }
+});
+async function removeDoc(doc, onChange) {
+  if (!confirm(`Xoá “${doc.title || doc.file_name}” khỏi kho? File gốc vẫn được giữ trong storage để đối soát.`)) return;
+  try { await api.delete(`/api/documents/${encodeURIComponent(doc.id)}`); say("Đã xoá tài liệu", "success"); await onChange(); }
+  catch (error) { fail(error); }
+}
+
+// ── Sửa tài liệu ─────────────────────────────────────────────────────────────
+let editTarget = null;
+async function openEditDoc(doc, onChange) {
+  editTarget = { doc, onChange };
+  $("e-title").value = doc.title || "";
+  $("e-category").value = doc.category;
+  $("e-msg").textContent = "";
+  setCustomerInput($("e-customer"), doc.customer_id, doc.customer_name);
+  await loadDossierOptions($("e-dossier"), doc.dossier_id ? { id: doc.dossier_id, code: doc.dossier_code, name: doc.dossier_name || "" } : null);
+  $("dlg-doc").showModal();
+}
+$("form-doc").addEventListener("submit", async event => {
+  event.preventDefault();
+  const cust = customerOrError($("e-customer"), $("e-msg"));
+  if (cust === undefined) return;
+  try {
+    await api.put(`/api/documents/${encodeURIComponent(editTarget.doc.id)}`, {
+      title: $("e-title").value, category: $("e-category").value, dossier_id: $("e-dossier").value || null, customer_id: cust || null,
+    });
+    $("dlg-doc").close(); say("Đã lưu", "success"); await editTarget.onChange();
+  } catch (error) { $("e-msg").textContent = error.message; }
+});
+
+// ── Tải lên ──────────────────────────────────────────────────────────────────
+let uploadContext = { dossier: null, onDone: () => loadDocuments() };
+async function openUpload(dossier = null, onDone = () => loadDocuments()) {
+  uploadContext = { dossier, onDone };
+  $("form-upload").reset();
+  $("u-msg").textContent = "";
+  setCustomerInput($("u-customer"), dossier?.customer_id, dossier?.customer_name);
+  await loadDossierOptions($("u-dossier"), dossier ? { id: dossier.id, code: dossier.code, name: dossier.name } : null);
+  $("dlg-upload").showModal();
+}
+$("form-upload").addEventListener("submit", async event => {
+  event.preventDefault();
+  const cust = customerOrError($("u-customer"), $("u-msg"));
+  if (cust === undefined) return;
+  const form = new FormData();
+  for (const file of $("u-files").files) form.append("file", file);
+  form.set("category", $("u-category").value);
+  form.set("title", $("u-title").value);
+  if ($("u-dossier").value) form.set("dossier_id", $("u-dossier").value);
+  if (cust) form.set("customer_id", cust);
+  $("u-submit").disabled = true; $("u-msg").textContent = "Đang tải lên…";
+  try {
+    const result = await api.upload("/api/documents", form);
+    $("dlg-upload").close();
+    const failed = result.failed?.length ? ` — lỗi ${result.failed.length} file: ${result.failed.map(f => `${f.file_name} (${f.message})`).join("; ")}` : "";
+    say(`Đã tải lên ${result.created.length} file${failed}`, result.failed?.length ? "warning" : "success");
+    await uploadContext.onDone();
+  } catch (error) { $("u-msg").textContent = error.message; }
+  finally { $("u-submit").disabled = false; }
+});
+$("btn-upload").onclick = () => openUpload();
+
+// ── Danh sách tài liệu ───────────────────────────────────────────────────────
+const state = { tab: "documents", docPage: 1, dossierPage: 1, dossierId: null, seq: 0 };
+
+async function loadDocuments() {
+  const seq = ++state.seq;
+  const reviewOnly = state.tab === "review";
+  const params = new URLSearchParams({ page: state.docPage, q: $("f-q").value, category: $("f-category").value, status: reviewOnly ? "pending" : $("f-status").value });
+  const cust = customerId($("f-customer"));
+  if (cust) params.set("customer_id", cust);
+  try {
+    const data = await api.get(`/api/documents?${params}`);
+    if (seq !== state.seq) return;
+    const body = $("doc-rows");
+    body.replaceChildren(...(data.items.length ? data.items.map(d => docRow(d, { onChange: loadDocuments, reviewMode: reviewOnly })) : [h("tr", {}, h("td", { colspan: 8, class: "text-center text-secondary py-4" }, reviewOnly ? "Không có tài liệu nào chờ duyệt" : "Chưa có tài liệu"))]));
+    $("doc-page").textContent = `Trang ${data.page} • ${data.total} tài liệu`;
+    $("doc-prev").disabled = data.page <= 1;
+    $("doc-next").disabled = data.page * data.limit >= data.total;
+    const pending = $("pending-count");
+    pending.textContent = data.pending_review; pending.hidden = !data.pending_review;
+  } catch (error) { fail(error); }
+}
+$("doc-filters").onsubmit = event => { event.preventDefault(); state.docPage = 1; loadDocuments(); };
+$("doc-prev").onclick = () => { state.docPage--; loadDocuments(); };
+$("doc-next").onclick = () => { state.docPage++; loadDocuments(); };
+
+// ── Danh sách hồ sơ ──────────────────────────────────────────────────────────
+async function loadDossiers() {
+  const params = new URLSearchParams({ page: state.dossierPage, q: $("d-q").value, status: $("d-status").value });
+  const cust = customerId($("d-customer"));
+  if (cust) params.set("customer_id", cust);
+  try {
+    const data = await api.get(`/api/dossiers?${params}`);
+    $("dossier-rows").replaceChildren(...(data.items.length ? data.items.map(d => h("tr", { style: "cursor:pointer", onclick: () => openDossier(d.id) },
+      td(h("span", { class: "fw-medium" }, d.code)), td(d.name), td(d.customer_name || "—"),
+      td(d.ref_type ? `${REF_TYPE_LABELS[d.ref_type] || d.ref_type}${d.ref_id ? ` • ${d.ref_id}` : ""}` : "—"),
+      td(`${d.document_count}`, d.pending_count ? h("span", { class: "badge bg-orange text-white ms-2" }, `${d.pending_count} chờ duyệt`) : null),
+      td(badge(d.status === "open" ? "Đang mở" : "Đã đóng", STATUS_COLORS[d.status])),
+    )) : [h("tr", {}, h("td", { colspan: 6, class: "text-center text-secondary py-4" }, "Chưa có hồ sơ"))]));
+    $("dossier-page").textContent = `Trang ${data.page} • ${data.total} hồ sơ`;
+    $("dossier-prev").disabled = data.page <= 1;
+    $("dossier-next").disabled = data.page * data.limit >= data.total;
+  } catch (error) { fail(error); }
+}
+$("dossier-filters").onsubmit = event => { event.preventDefault(); state.dossierPage = 1; loadDossiers(); };
+$("dossier-prev").onclick = () => { state.dossierPage--; loadDossiers(); };
+$("dossier-next").onclick = () => { state.dossierPage++; loadDossiers(); };
+
+// ── Tạo / sửa hồ sơ ──────────────────────────────────────────────────────────
+let dossierEditing = null;
+function openDossierForm(dossier = null) {
+  dossierEditing = dossier;
+  $("ds-title").textContent = dossier ? "Sửa hồ sơ" : "Tạo hồ sơ";
+  $("ds-name").value = dossier?.name || "";
+  $("ds-ref-type").value = dossier?.ref_type || "";
+  $("ds-ref-id").value = dossier?.ref_id || "";
+  $("ds-desc").value = dossier?.description || "";
+  $("ds-msg").textContent = "";
+  setCustomerInput($("ds-customer"), dossier?.customer_id, dossier?.customer_name);
+  $("dlg-dossier").showModal();
+}
+$("btn-new-dossier").onclick = () => openDossierForm();
+$("form-dossier").addEventListener("submit", async event => {
+  event.preventDefault();
+  const cust = customerOrError($("ds-customer"), $("ds-msg"));
+  if (cust === undefined) return;
+  const payload = { name: $("ds-name").value, customer_id: cust || null, ref_type: $("ds-ref-type").value || null, ref_id: $("ds-ref-id").value, description: $("ds-desc").value };
+  try {
+    if (dossierEditing) {
+      await api.put(`/api/dossiers/${encodeURIComponent(dossierEditing.id)}`, payload);
+      $("dlg-dossier").close(); say("Đã lưu hồ sơ", "success"); await openDossier(dossierEditing.id);
+    } else {
+      const created = await api.post("/api/dossiers", payload);
+      $("dlg-dossier").close(); say(`Đã tạo hồ sơ ${created.code}`, "success"); await openDossier(created.id);
+    }
+  } catch (error) { $("ds-msg").textContent = error.message; }
+});
+
+// ── Chi tiết hồ sơ ───────────────────────────────────────────────────────────
+const ACTION_LABELS = {
+  uploaded: "Tải lên", received: "Khách gửi file", approved: "Duyệt", rejected: "Từ chối", updated: "Sửa thông tin", deleted: "Xoá tài liệu",
+  viewed: "Xem", downloaded: "Tải về", link_created: "Tạo link thu thập", link_revoked: "Thu hồi link",
+  dossier_created: "Tạo hồ sơ", dossier_updated: "Sửa hồ sơ", dossier_closed: "Đóng hồ sơ", dossier_open: "Mở lại hồ sơ",
+};
+const actorLabel = actor => (!actor ? "" : actor.startsWith("portal:") ? `Khách: ${actor.slice(7)}` : "Nhân viên");
+
+async function openDossier(id) {
+  state.dossierId = id;
+  try {
+    const data = await api.get(`/api/dossiers/${encodeURIComponent(id)}`);
+    const d = data.dossier;
+    showView("dossier");
+    $("dd-name").textContent = `${d.code} — ${d.name}`;
+    $("dd-meta").textContent = [d.customer_name ? `Khách: ${d.customer_name}` : null, d.ref_type ? `${REF_TYPE_LABELS[d.ref_type] || d.ref_type}${d.ref_id ? `: ${d.ref_id}` : ""}` : null, d.status === "open" ? "Đang mở" : "Đã đóng"].filter(Boolean).join(" • ");
+    $("dd-desc").textContent = d.description || "";
+    $("dd-toggle").textContent = d.status === "open" ? "Đóng hồ sơ" : "Mở lại";
+    $("dd-edit").onclick = () => openDossierForm(d);
+    $("dd-toggle").onclick = async () => {
+      try { await api.put(`/api/dossiers/${encodeURIComponent(id)}`, { status: d.status === "open" ? "closed" : "open" }); await openDossier(id); } catch (e) { fail(e); }
+    };
+    const refresh = () => openDossier(id);
+    $("dd-upload").onclick = () => openUpload(d, refresh);
+    $("dd-link").onclick = () => openLinkForm(d, refresh);
+    const docs = data.documents.map(x => ({ ...x, customer_name: d.customer_name, dossier_code: d.code, dossier_name: d.name, customer_id: d.customer_id, dossier_id: d.id }));
+    $("dd-docs").replaceChildren(...(docs.length ? docs.map(x => docRow(x, { onChange: refresh })) : [h("tr", {}, h("td", { colspan: 8, class: "text-center text-secondary py-4" }, "Hồ sơ chưa có tài liệu"))]));
+    $("dd-links").replaceChildren(...(data.links.length ? data.links.map(l => linkRow(l, refresh)) : [h("tr", {}, h("td", { colspan: 4, class: "text-secondary" }, "Chưa có link"))]));
+    $("dd-events").replaceChildren(...data.events.map(e => h("div", { class: "list-group-item" },
+      h("div", {}, ACTION_LABELS[e.action] || e.action, e.detail?.file_name ? ` — ${e.detail.file_name}` : "", e.detail?.note ? ` — ${e.detail.note}` : ""),
+      h("div", { class: "text-secondary small" }, `${fmtDate(e.created_at)} • ${actorLabel(e.actor)}`))));
+  } catch (error) { fail(error); }
+}
+function linkRow(link, refresh) {
+  const expired = new Date(link.expires_at) <= new Date();
+  const state_ = link.revoked_at ? badge("Đã thu hồi", "secondary") : expired ? badge("Hết hạn", "red") : badge("Đang mở", "green");
+  return h("tr", {},
+    td(h("div", {}, link.title), h("div", { class: "text-secondary small" }, link.token_prefix), state_),
+    td(`${link.upload_count}/${link.max_files}`),
+    td(fmtDate(link.expires_at)),
+    td(link.revoked_at || expired ? "" : h("button", { class: "btn btn-sm btn-outline-danger", onclick: async () => {
+      if (!confirm("Thu hồi link này? Khách sẽ không gửi thêm được file.")) return;
+      try { await api.delete(`/api/doc-links/${encodeURIComponent(link.id)}`); say("Đã thu hồi link", "success"); await refresh(); } catch (e) { fail(e); }
+    } }, "Thu hồi")),
+  );
+}
+
+// ── Tạo link thu thập ────────────────────────────────────────────────────────
+let linkContext = null;
+function openLinkForm(dossier, refresh) {
+  linkContext = { dossier, refresh };
+  $("form-link").reset(); $("l-result").hidden = true; $("l-msg").textContent = ""; $("l-submit").hidden = false;
+  $("l-title").value = `Bổ sung hồ sơ: ${dossier.name}`;
+  $("dlg-link").showModal();
+}
+$("form-link").addEventListener("submit", async event => {
+  event.preventDefault();
+  $("l-submit").disabled = true;
+  try {
+    const link = await api.post("/api/doc-links", {
+      dossier_id: linkContext.dossier.id, title: $("l-title").value, instructions: $("l-instr").value,
+      expires_in_days: Number($("l-days").value), max_files: Number($("l-max").value),
+    });
+    $("l-url").textContent = link.url; $("l-result").hidden = false; $("l-submit").hidden = true; $("l-msg").textContent = "";
+    await linkContext.refresh();
+  } catch (error) { $("l-msg").textContent = error.message; }
+  finally { $("l-submit").disabled = false; }
+});
+$("l-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("l-url").textContent); $("l-copy").textContent = "Đã sao chép ✓"; }
+  catch { const range = document.createRange(); range.selectNodeContents($("l-url")); getSelection().removeAllRanges(); getSelection().addRange(range); }
+};
+
+// ── Tab / điều hướng ─────────────────────────────────────────────────────────
+function showView(name) {
+  $("view-documents").hidden = !["documents", "review"].includes(name);
+  $("view-dossiers").hidden = name !== "dossiers";
+  $("view-dossier").hidden = name !== "dossier";
+  $("doc-filters").hidden = name === "review";
+}
+function setTab(tab) {
+  state.tab = tab;
+  for (const link of document.querySelectorAll("#tabs .nav-link")) link.classList.toggle("active", link.dataset.tab === tab);
+  showView(tab);
+  if (tab === "dossiers") loadDossiers(); else { state.docPage = 1; loadDocuments(); }
+}
+$("tabs").addEventListener("click", event => { const link = event.target.closest("[data-tab]"); if (link) { event.preventDefault(); setTab(link.dataset.tab); } });
+$("dossier-back").onclick = () => setTab("dossiers");
+
+setTab("documents");

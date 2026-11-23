@@ -29,6 +29,11 @@ async function issue({ env }, { tenantId }, id) {
     return errorJson("Hoá đơn này đã được xuất VAT rồi (số " + invoice.einvoice_number + ")", 409);
   }
 
+  const settings = await sql`SELECT key,value FROM settings WHERE tenant_id=${tenantId} AND key IN ('einvoice_provider','einvoice_pattern')`;
+  const config = Object.fromEntries(settings.map(row => [row.key,row.value]));
+  if(config.einvoice_provider==='matbao' && String(config.einvoice_pattern)==='2')
+    return errorJson('Mẫu số 2: vui lòng lập tại mục HĐ lẻ / Gia công để tính đúng tiền hàng và tiền công.',422);
+
   const items = await sql`
     SELECT * FROM gold_invoice_items WHERE invoice_id = ${id} ORDER BY sort_order
   `;

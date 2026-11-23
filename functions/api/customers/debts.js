@@ -45,7 +45,7 @@ export async function onRequest(context) {
       WHERE tenant_id = ${auth.tenantId}
       GROUP BY customer_id
     )
-    SELECT c.id, c.name, c.phone,
+    SELECT c.id, c.name, c.phone, c.is_business, c.tax_code, c.address,
            COALESCE(o.money_debt, 0) + COALESCE(a.money_debt, 0) AS money_debt,
            COALESCE(o.gold_debt_99, 0) + COALESCE(a.gold_debt_99, 0) AS gold_debt_99
     FROM customers c
@@ -60,11 +60,14 @@ export async function onRequest(context) {
       id: row.id,
       name: row.name,
       phone: row.phone,
-      money_debt: Number.parseInt(row.money_debt, 10) || 0,
-      gold_debt_99: normalizeDecimal(row.gold_debt_99),
+      is_business: !!row.is_business,
+      tax_code: row.tax_code || null,
+      address: row.address || null,
+      money_debt: ignoreSmallMoney(Number.parseInt(row.money_debt, 10) || 0),
+      gold_debt_99: ignoreDust(normalizeDecimal(row.gold_debt_99)),
     }))
     .filter(row => row.money_debt !== 0 || decimalSign(row.gold_debt_99) !== 0)
-    .filter(row => !search || normalize(`${row.name} ${row.phone || ""}`).includes(search))
+    .filter(row => !search || normalize(`${row.name} ${row.phone || ""} ${row.tax_code || ""} ${row.address || ""}`).includes(search))
     .filter(row => {
       if (direction === "all") return true;
       const goldSign = decimalSign(row.gold_debt_99);
@@ -78,6 +81,14 @@ export async function onRequest(context) {
     if (row.money_debt < 0) result.payable_money += Math.abs(row.money_debt);
     return result;
   }, { receivable_money: 0, payable_money: 0, customer_count: debtors.length });
+  // Tổng nợ vàng toàn bộ danh sách đang lọc (chỉ 99), chỉ để hiển thị.
+  const goldTotals = debtors.reduce((r, row) => {
+    const n = Number(row.gold_debt_99);
+    if (n > 0) r.receivable += n; else if (n < 0) r.payable -= n;
+    return r;
+  }, { receivable: 0, payable: 0 });
+  summary.receivable_gold_99 = normalizeDecimal(goldTotals.receivable.toFixed(6));
+  summary.payable_gold_99 = normalizeDecimal(goldTotals.payable.toFixed(6));
 
   const { limit, offset } = pagination;
   const pageRows = debtors.slice(offset, offset + limit);
@@ -98,6 +109,16 @@ function normalizeDecimal(value) {
   const [whole, fraction = ""] = text.split(".");
   const trimmed = fraction.replace(/0+$/, "");
   return trimmed ? `${whole}.${trimmed}` : whole;
+}
+
+// Số lẻ vàng nhỏ hơn 0,001 chỉ (sai số làm tròn) coi như không nợ, để khách không còn nợ tiền cũng không hiện.
+// Nợ hoặc dư tiền dưới 10.000 đ coi như không đáng kể, bỏ luôn.
+function ignoreSmallMoney(value) {
+  return Math.abs(value) < 10000 ? 0 : value;
+}
+
+function ignoreDust(value) {
+  return Math.abs(Number(value)) < 0.001 ? "0" : value;
 }
 
 function decimalSign(value) {

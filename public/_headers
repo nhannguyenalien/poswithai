@@ -4,3 +4,46 @@
   Cache-Control: no-cache, max-age=0, must-revalidate
 /js/wholesale-math.js
   Cache-Control: no-cache, max-age=0, must-revalidate
+
+/js/sidebar.js
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/gold-sales
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/js/gold-sales.js
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/js/gold-sales-calculation.js
+  Cache-Control: no-cache, max-age=0, must-revalidate
+
+/orders-list
+  Cache-Control: no-cache, max-age=0, must-revalidate
+
+/orders-list.html
+  Cache-Control: no-cache, max-age=0, must-revalidate
+
+/backup
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/backup.html
+  Cache-Control: no-cache, max-age=0, must-revalidate
+
+/gold-debts
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/gold-debts.html
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/js/gold-debts.js
+  Cache-Control: no-cache, max-age=0, must-revalidate
+
+/documents.html
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/js/documents.js
+  Cache-Control: no-cache, max-age=0, must-revalidate
+
+/portal
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+/portal.html
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+/js/portal.js
+  Cache-Control: no-cache, max-age=0, must-revalidate

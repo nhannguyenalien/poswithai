@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Kho văn bản — POS</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
+  <link rel="stylesheet" href="/css/app.css"/>
+  <style>
+    dialog { border: 0; border-radius: 8px; padding: 0; width: min(560px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+    dialog::backdrop { background: rgba(15, 23, 42, .5); }
+    dialog.wide { width: min(960px, 96vw); }
+    dialog form, dialog .dlg-body { padding: 1.25rem; }
+    #viewer-body { min-height: 60vh; max-height: 75vh; overflow: auto; background: #f1f5f9; }
+    #viewer-body iframe { width: 100%; height: 75vh; border: 0; }
+    #viewer-body img { max-width: 100%; display: block; margin: 0 auto; }
+    .link-box { font-family: ui-monospace, monospace; word-break: break-all; background: #f1f5f9; padding: .5rem .75rem; border-radius: 6px; }
+    .tab-count { margin-left: .35rem; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark"></aside>
+  <main class="page-wrapper">
+    <div class="page-header"><div class="container-xl"><div class="row align-items-center">
+      <div class="col"><h2 class="page-title">Kho văn bản</h2>
+        <div class="text-secondary">Tài liệu, hồ sơ giao dịch và link thu thập file từ khách hàng</div></div>
+      <div class="col-auto btn-list">
+        <button class="btn" id="btn-new-dossier">+ Tạo hồ sơ</button>
+        <button class="btn btn-primary" id="btn-upload">Tải tài liệu lên</button>
+      </div>
+    </div></div></div>
+
+    <div class="page-body"><div class="container-xl">
+      <div id="message" role="status" class="alert alert-info" hidden></div>
+
+      <ul class="nav nav-tabs mb-3" id="tabs">
+        <li class="nav-item"><a href="#" class="nav-link active" data-tab="documents">Tài liệu</a></li>
+        <li class="nav-item"><a href="#" class="nav-link" data-tab="dossiers">Hồ sơ</a></li>
+        <li class="nav-item"><a href="#" class="nav-link" data-tab="review">Chờ duyệt<span id="pending-count" class="badge bg-orange text-white tab-count" hidden>0</span></a></li>
+      </ul>
+
+      <!-- Danh sách tài liệu / chờ duyệt -->
+      <section id="view-documents">
+        <form id="doc-filters" class="row g-2 mb-3">
+          <div class="col-md-4"><input id="f-q" class="form-control" placeholder="Tìm theo tên tài liệu / tên file"/></div>
+          <div class="col-md-3"><input id="f-customer" class="form-control" list="dl-f-customer" placeholder="Lọc theo khách hàng" autocomplete="off"/><datalist id="dl-f-customer"></datalist></div>
+          <div class="col-md-2"><select id="f-category" class="form-select"><option value="">Mọi loại</option></select></div>
+          <div class="col-md-2"><select id="f-status" class="form-select">
+            <option value="">Mọi trạng thái</option><option value="approved">Đã duyệt</option><option value="pending">Chờ duyệt</option><option value="rejected">Từ chối</option></select></div>
+          <div class="col-md-1 d-grid"><button class="btn btn-primary">Lọc</button></div>
+        </form>
+        <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+          <thead><tr><th>Tài liệu</th><th>Khách hàng</th><th>Hồ sơ</th><th>Loại</th><th>Dung lượng</th><th>Trạng thái</th><th>Ngày</th><th></th></tr></thead>
+          <tbody id="doc-rows"></tbody></table></div></div>
+        <div class="d-flex gap-2 my-3 align-items-center">
+          <button id="doc-prev" class="btn">Trước</button><span id="doc-page" class="text-secondary"></span><button id="doc-next" class="btn">Sau</button>
+        </div>
+      </section>
+
+      <!-- Danh sách hồ sơ -->
+      <section id="view-dossiers" hidden>
+        <form id="dossier-filters" class="row g-2 mb-3">
+          <div class="col-md-5"><input id="d-q" class="form-control" placeholder="Tìm mã hồ sơ, tên, khách hàng, mã giao dịch"/></div>
+          <div class="col-md-3"><input id="d-customer" class="form-control" list="dl-d-customer" placeholder="Lọc theo khách hàng" autocomplete="off"/><datalist id="dl-d-customer"></datalist></div>
+          <div class="col-md-2"><select id="d-status" class="form-select"><option value="">Mọi trạng thái</option><option value="open">Đang mở</option><option value="closed">Đã đóng</option></select></div>
+          <div class="col-md-2 d-grid"><button class="btn btn-primary">Lọc</button></div>
+        </form>
+        <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+          <thead><tr><th>Mã</th><th>Tên hồ sơ</th><th>Khách hàng</th><th>Giao dịch</th><th>Tài liệu</th><th>Trạng thái</th></tr></thead>
+          <tbody id="dossier-rows"></tbody></table></div></div>
+        <div class="d-flex gap-2 my-3 align-items-center">
+          <button id="dossier-prev" class="btn">Trước</button><span id="dossier-page" class="text-secondary"></span><button id="dossier-next" class="btn">Sau</button>
+        </div>
+      </section>
+
+      <!-- Chi tiết hồ sơ -->
+      <section id="view-dossier" hidden>
+        <button class="btn btn-link px-0 mb-2" id="dossier-back">← Quay lại danh sách hồ sơ</button>
+        <div class="card mb-3"><div class="card-body">
+          <div class="d-flex flex-wrap gap-2 justify-content-between">
+            <div><h3 class="mb-1" id="dd-name"></h3><div class="text-secondary" id="dd-meta"></div><p class="mt-2 mb-0" id="dd-desc"></p></div>
+            <div class="btn-list align-self-start">
+              <button class="btn" id="dd-edit">Sửa</button>
+              <button class="btn" id="dd-toggle"></button>
+              <button class="btn btn-primary" id="dd-upload">Thêm file</button>
+              <button class="btn btn-outline-primary" id="dd-link">Tạo link thu thập</button>
+            </div>
+          </div>
+        </div></div>
+        <div class="card mb-3"><div class="card-header"><h4 class="card-title">Tài liệu trong hồ sơ</h4></div>
+          <div class="table-responsive"><table class="table table-vcenter card-table">
+            <thead><tr><th>Tài liệu</th><th>Khách hàng</th><th>Hồ sơ</th><th>Loại</th><th>Dung lượng</th><th>Trạng thái</th><th>Ngày</th><th></th></tr></thead>
+            <tbody id="dd-docs"></tbody></table></div></div>
+        <div class="row g-3">
+          <div class="col-lg-6"><div class="card h-100"><div class="card-header"><h4 class="card-title">Link thu thập từ khách</h4></div>
+            <div class="table-responsive"><table class="table card-table"><thead><tr><th>Link</th><th>Đã gửi</th><th>Hết hạn</th><th></th></tr></thead><tbody id="dd-links"></tbody></table></div></div></div>
+          <div class="col-lg-6"><div class="card h-100"><div class="card-header"><h4 class="card-title">Nhật ký</h4></div>
+            <div class="list-group list-group-flush" id="dd-events" style="max-height:340px;overflow:auto"></div></div></div>
+        </div>
+      </section>
+    </div></div>
+  </main>
+</div>
+
+<!-- Tải tài liệu -->
+<dialog id="dlg-upload"><form method="dialog" id="form-upload">
+  <h3>Tải tài liệu lên</h3>
+  <div class="mb-3"><label class="form-label">File (PDF, Word, Excel, ảnh — tối đa 25 MB/file)</label>
+    <input type="file" id="u-files" class="form-control" multiple required accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.webp"/></div>
+  <div class="mb-3"><label class="form-label">Tiêu đề (nếu tải 1 file)</label><input id="u-title" class="form-control" maxlength="200"/></div>
+  <div class="row g-2 mb-3">
+    <div class="col-6"><label class="form-label">Loại tài liệu</label><select id="u-category" class="form-select"></select></div>
+    <div class="col-6"><label class="form-label">Hồ sơ</label><select id="u-dossier" class="form-select"><option value="">— Không thuộc hồ sơ —</option></select></div>
+  </div>
+  <div class="mb-3"><label class="form-label">Khách hàng</label><input id="u-customer" class="form-control" list="dl-u-customer" autocomplete="off" placeholder="Tuỳ chọn — mặc định theo hồ sơ"/><datalist id="dl-u-customer"></datalist></div>
+  <p id="u-msg" class="text-danger" role="alert"></p>
+  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Huỷ</button><button class="btn btn-primary" id="u-submit">Tải lên</button></div>
+</form></dialog>
+
+<!-- Tạo / sửa hồ sơ -->
+<dialog id="dlg-dossier"><form method="dialog" id="form-dossier">
+  <h3 id="ds-title">Tạo hồ sơ</h3>
+  <div class="mb-3"><label class="form-label">Tên hồ sơ *</label><input id="ds-name" class="form-control" required maxlength="200" placeholder="VD: Hồ sơ mua vàng nguyên liệu 11/2026"/></div>
+  <div class="mb-3"><label class="form-label">Khách hàng</label><input id="ds-customer" class="form-control" list="dl-ds-customer" autocomplete="off"/><datalist id="dl-ds-customer"></datalist></div>
+  <div class="row g-2 mb-3">
+    <div class="col-5"><label class="form-label">Loại giao dịch</label><select id="ds-ref-type" class="form-select"><option value="">—</option></select></div>
+    <div class="col-7"><label class="form-label">Mã giao dịch</label><input id="ds-ref-id" class="form-control" maxlength="100" placeholder="VD: số đơn / số hoá đơn"/></div>
+  </div>
+  <div class="mb-3"><label class="form-label">Ghi chú</label><textarea id="ds-desc" class="form-control" rows="2" maxlength="1000"></textarea></div>
+  <p id="ds-msg" class="text-danger" role="alert"></p>
+  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Huỷ</button><button class="btn btn-primary">Lưu</button></div>
+</form></dialog>
+
+<!-- Sửa tài liệu -->
+<dialog id="dlg-doc"><form method="dialog" id="form-doc">
+  <h3>Sửa thông tin tài liệu</h3>
+  <div class="mb-3"><label class="form-label">Tiêu đề</label><input id="e-title" class="form-control" required maxlength="200"/></div>
+  <div class="row g-2 mb-3">
+    <div class="col-6"><label class="form-label">Loại</label><select id="e-category" class="form-select"></select></div>
+    <div class="col-6"><label class="form-label">Hồ sơ</label><select id="e-dossier" class="form-select"><option value="">— Không thuộc hồ sơ —</option></select></div>
+  </div>
+  <div class="mb-3"><label class="form-label">Khách hàng</label><input id="e-customer" class="form-control" list="dl-e-customer" autocomplete="off"/><datalist id="dl-e-customer"></datalist></div>
+  <p id="e-msg" class="text-danger" role="alert"></p>
+  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Huỷ</button><button class="btn btn-primary">Lưu</button></div>
+</form></dialog>
+
+<!-- Từ chối -->
+<dialog id="dlg-reject"><form method="dialog" id="form-reject">
+  <h3>Từ chối tài liệu</h3>
+  <p class="text-secondary" id="r-file"></p>
+  <div class="mb-3"><label class="form-label">Lý do (khách hàng sẽ thấy để gửi lại) *</label><textarea id="r-note" class="form-control" rows="3" required maxlength="500"></textarea></div>
+  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Huỷ</button><button class="btn btn-danger">Từ chối</button></div>
+</form></dialog>
+
+<!-- Tạo link thu thập -->
+<dialog id="dlg-link"><form method="dialog" id="form-link">
+  <h3>Tạo link thu thập file</h3>
+  <p class="text-secondary">Khách mở link, không cần đăng nhập, và gửi file vào hồ sơ này. File khách gửi sẽ ở trạng thái <b>chờ duyệt</b>.</p>
+  <div class="mb-3"><label class="form-label">Tiêu đề hiển thị cho khách</label><input id="l-title" class="form-control" maxlength="200"/></div>
+  <div class="mb-3"><label class="form-label">Hướng dẫn cho khách</label><textarea id="l-instr" class="form-control" rows="3" maxlength="1000" placeholder="VD: Vui lòng gửi bản scan CCCD 2 mặt và giấy đăng ký kinh doanh."></textarea></div>
+  <div class="row g-2 mb-3">
+    <div class="col-6"><label class="form-label">Hiệu lực (ngày)</label><input id="l-days" type="number" min="1" max="90" value="14" class="form-control"/></div>
+    <div class="col-6"><label class="form-label">Số file tối đa</label><input id="l-max" type="number" min="1" max="200" value="20" class="form-control"/></div>
+  </div>
+  <div id="l-result" hidden class="mb-3">
+    <div class="alert alert-warning mb-2">Link chỉ hiển thị <b>một lần</b>. Hãy sao chép và gửi cho khách ngay.</div>
+    <div class="link-box" id="l-url"></div>
+    <button type="button" class="btn btn-sm mt-2" id="l-copy">Sao chép link</button>
+  </div>
+  <p id="l-msg" class="text-danger" role="alert"></p>
+  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Đóng</button><button class="btn btn-primary" id="l-submit">Tạo link</button></div>
+</form></dialog>
+
+<!-- Xem tài liệu -->
+<dialog id="dlg-viewer" class="wide"><div class="dlg-body">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h3 class="mb-0" id="v-title"></h3>
+    <div class="btn-list"><button class="btn btn-sm" id="v-download">Tải về</button><button class="btn btn-sm" data-close>Đóng</button></div>
+  </div>
+  <div id="viewer-body"></div>
+</div></dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
+<script type="module" src="/js/documents.js"></script>
+</body>
+</html>

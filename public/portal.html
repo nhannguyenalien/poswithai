@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="robots" content="noindex,nofollow"/>
+  <meta name="referrer" content="no-referrer"/>
+  <title>Gửi tài liệu</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
+  <style>
+    body { background: #f4f6fa; }
+    .wrap { max-width: 680px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    .drop { border: 2px dashed #9aa5b8; border-radius: 10px; padding: 2rem 1rem; text-align: center; background: #fff; cursor: pointer; }
+    .drop.over { border-color: #206bc4; background: #eef5ff; }
+    .pre-line, #p-msg { white-space: pre-line; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div id="state-loading" class="text-center text-secondary py-5">Đang tải…</div>
+
+  <div id="state-error" hidden class="card"><div class="card-body text-center py-5">
+    <h2 class="mb-2" id="err-title">Không thể mở link</h2><p class="text-secondary mb-0" id="err-msg"></p>
+  </div></div>
+
+  <div id="state-ready" hidden>
+    <div class="text-secondary" id="p-business"></div>
+    <h1 class="h2 mb-2" id="p-title"></h1>
+    <p class="pre-line" id="p-instructions"></p>
+
+    <form id="form" class="card mb-4"><div class="card-body">
+      <div class="row g-2 mb-3">
+        <div class="col-md-6"><label class="form-label" for="p-name">Họ tên / tên đơn vị gửi *</label><input id="p-name" class="form-control" required minlength="2" maxlength="100" autocomplete="name"/></div>
+        <div class="col-md-6"><label class="form-label" for="p-contact">Số điện thoại hoặc email</label><input id="p-contact" class="form-control" maxlength="100" autocomplete="email"/></div>
+      </div>
+      <div class="mb-3"><label class="form-label" for="p-category">Loại tài liệu</label><select id="p-category" class="form-select"></select></div>
+      <label class="drop d-block" id="drop" for="p-files">
+        <div class="fw-medium">Kéo thả file vào đây hoặc bấm để chọn</div>
+        <div class="text-secondary small" id="p-hint"></div>
+        <input id="p-files" type="file" multiple hidden/>
+      </label>
+      <ul class="list-unstyled mt-3 mb-0" id="picked"></ul>
+      <p id="p-msg" role="alert" class="mt-2 mb-0"></p>
+      <div class="d-grid mt-3"><button class="btn btn-primary btn-lg" id="p-submit" disabled>Gửi tài liệu</button></div>
+    </div></form>
+
+    <div id="sent" hidden class="card"><div class="card-header"><h3 class="card-title">Tài liệu đã gửi</h3></div>
+      <div class="list-group list-group-flush" id="sent-list"></div></div>
+    <p class="text-secondary small mt-4">Tài liệu được mã hoá khi truyền và chỉ nhân viên của doanh nghiệp xem được. Link có thời hạn và có thể bị thu hồi bất cứ lúc nào.</p>
+  </div>
+</div>
+<script type="module" src="/js/portal.js"></script>
+</body>
+</html>

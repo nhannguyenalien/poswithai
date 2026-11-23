@@ -14,7 +14,10 @@
     "migrate_suppliers_purchase_receipts.sql",
     "migrate_gold_invoice_purchase_info.sql",
     "migrate_customer_profile_fields.sql",
-    "migrate_allow_payment_over_order_total.sql"
+    "migrate_allow_payment_over_order_total.sql",
+    "migrate_legacy_pos.sql",
+    "migrate_gold_sales.sql",
+    "migrate_documents.sql"
   ],
   "migration_checksums": {
     "migrate_mobile_sessions.sql": "998b0e7ba12bf6dc944f9e815f9f0b401a3125cbe836c78195b69c46aea5ee02",
@@ -24,7 +27,10 @@
     "migrate_suppliers_purchase_receipts.sql": "b34d1a4dc7ea17d11cae759f73ca4a37d3a0b98b6e587f3d7ca5ca7160e4befc",
     "migrate_gold_invoice_purchase_info.sql": "b1803a818602476bfe1c0e2f8fa5d2a299f3052611544f3f2be01900689c441a",
     "migrate_customer_profile_fields.sql": "617273878439d2ed3463bac91d15606a36067a9b4e3a59bf66d4b9a588b3c2c4",
-    "migrate_allow_payment_over_order_total.sql": "28e39c5ccafd4432fbae209f3c2cef8028c83a9d9f5dfea95641c5fa4c2b8222"
+    "migrate_allow_payment_over_order_total.sql": "28e39c5ccafd4432fbae209f3c2cef8028c83a9d9f5dfea95641c5fa4c2b8222",
+    "migrate_legacy_pos.sql": "33ba047ff9f8f7d19b1df8457f739596912631c3625f1ce3b59ff2d3b91fd65a",
+    "migrate_gold_sales.sql": "cdbdd41a805be47ed9d11a38ad7c6954abd532e5a57c2a178652e45caff26753",
+    "migrate_documents.sql": "194784811f2206e9052e0b51d54bf1ed73f648123f81329f0ebd89e3eb391abb"
   },
   "policy": "Apply in listed order; record checksum and applied_at in schema_migrations. Never run production migrations from an app request."
 }

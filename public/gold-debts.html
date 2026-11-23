@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Công nợ khách — POS</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css">
+<link rel="stylesheet" href="/css/app.css">
+<style>#print-area{display:none}@media print{aside,.screen-only,.no-print{display:none!important}.page-wrapper{margin:0!important}#print-area{display:block}#print-area td,#print-area th{border:1px solid #999;padding:4px 6px}#print-area table{border-collapse:collapse;width:100%}}</style>
+</head>
+<body>
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark"></aside>
+  <main class="page-wrapper">
+    <div class="container-xl py-4"><div id="print-area"></div><div class="screen-only">
+      <div class="d-flex justify-content-between align-items-center mb-3 no-print"><h1 class="mb-0">Công nợ khách hàng</h1><button id="print" class="btn btn-primary" type="button">In toàn bộ danh sách</button></div>
+      <div class="row row-cards mb-3" id="summary"></div>
+      <div class="card mb-3"><div class="card-body py-2"><div class="row g-2">
+        <div class="col-md"><input id="search" class="form-control" placeholder="Tìm theo tên, số điện thoại, MST, địa chỉ"></div>
+        <div class="col-md-auto"><select id="direction" class="form-select">
+          <option value="all">Tất cả</option>
+          <option value="customer_owes">Khách nợ tiệm</option>
+          <option value="shop_owes">Tiệm nợ khách</option>
+        </select></div>
+      </div></div></div>
+      <div id="message" class="text-danger mb-2"></div>
+      <section class="card">
+        <div class="table-responsive">
+          <table class="table table-vcenter">
+            <thead><tr><th>Khách hàng</th><th>Điện thoại</th><th class="text-end">Nợ tiền</th><th class="text-end">Nợ vàng 99</th><th></th></tr></thead>
+            <tbody id="debtors"></tbody>
+          </table>
+        </div>
+        <div class="card-footer d-flex gap-2 align-items-center">
+          <button id="prev" class="btn" type="button">Trước</button>
+          <span id="page"></span>
+          <button id="next" class="btn" type="button">Sau</button>
+        </div>
+      </section>
+    </div></div>
+  </main>
+</div>
+<script type="module" src="/js/gold-debts.js"></script>
+</body>
+</html>
