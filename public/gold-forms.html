@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Phiếu gia công — POS</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
+  <link rel="stylesheet" href="/css/app.css"/>
+  <style>
+    dialog { border: 0; border-radius: 8px; padding: 0; width: min(520px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+    dialog::backdrop { background: rgba(15, 23, 42, .5); }
+    dialog form { padding: 1.25rem; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark"></aside>
+  <main class="page-wrapper">
+    <div class="page-header"><div class="container-xl"><div class="row align-items-center">
+      <div class="col"><h2 class="page-title">Phiếu gia công</h2>
+        <div class="text-secondary">Đơn đặt hàng, phiếu nhập kho, phiếu xuất kho, phiếu thu — lập nhanh, gửi khách ký số, lưu hồ sơ</div></div>
+      <div class="col-auto"><button class="btn btn-primary" id="btn-new">+ Lập phiếu mới</button></div>
+    </div></div></div>
+    <div class="page-body"><div class="container-xl">
+      <div id="message" role="status" class="alert alert-info" hidden></div>
+      <div class="btn-group mb-3" id="views" role="group" aria-label="Lọc nhanh">
+        <button type="button" class="btn active" data-status="">Tất cả</button>
+        <button type="button" class="btn" data-status="draft">Nháp</button>
+        <button type="button" class="btn" data-status="sent">Chờ khách ký<span id="waiting" class="badge bg-orange text-white ms-2" hidden>0</span></button>
+        <button type="button" class="btn" data-status="signed">Hoàn tất</button>
+      </div>
+      <form id="filters" class="row g-2 mb-3">
+        <div class="col-md-6"><input id="q" class="form-control" placeholder="Tìm số phiếu, tên khách, mã hồ sơ, số đơn…"/></div>
+        <div class="col-md-4"><select id="type" class="form-select"><option value="">Mọi loại phiếu</option></select></div>
+        <div class="col-md-2 d-grid"><button class="btn btn-primary">Tìm</button></div>
+      </form>
+      <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+        <thead><tr><th>Số phiếu</th><th>Loại</th><th>Ngày</th><th>Khách hàng</th><th>Giao dịch</th><th>Trạng thái</th><th></th></tr></thead>
+        <tbody id="rows"></tbody></table></div></div>
+      <div class="d-flex gap-2 my-3 align-items-center">
+        <button id="prev" class="btn">Trước</button><span id="page" class="text-secondary"></span><button id="next" class="btn">Sau</button>
+      </div>
+    </div></div>
+  </main>
+</div>
+
+<dialog id="dlg-new"><form method="dialog" id="form-new">
+  <h3>Lập phiếu mới</h3>
+  <p class="text-secondary">Chọn đơn gia công (hồ sơ) và loại phiếu. Thông tin khách, hàng hoá và số tiền được điền sẵn từ đơn.</p>
+  <div class="mb-3"><label class="form-label">Đơn gia công / hồ sơ</label><select id="n-dossier" class="form-select" required></select></div>
+  <div class="mb-3"><label class="form-label">Loại phiếu</label><select id="n-type" class="form-select" required></select></div>
+  <p id="n-msg" class="text-danger" role="alert"></p>
+  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Huỷ</button><button class="btn btn-primary">Mở form lập phiếu</button></div>
+</form></dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
+<script type="module" src="/js/gold-forms.js?v=20261124b"></script>
+</body>
+</html>

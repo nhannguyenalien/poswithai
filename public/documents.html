@@ -94,6 +94,15 @@
             </div>
           </div>
         </div></div>
+        <div class="card mb-3" id="dd-forms-card"><div class="card-header"><h4 class="card-title">Phiếu gia công</h4>
+          <div class="card-options btn-list">
+            <select id="dd-form-type" class="form-select form-select-sm w-auto" aria-label="Loại phiếu"></select>
+            <button class="btn btn-sm" id="dd-form-add">+ Lập phiếu</button>
+            <button class="btn btn-sm" id="dd-forms-all">Lập đủ 4 phiếu</button>
+            <button class="btn btn-sm btn-primary" id="dd-forms-send">Gửi khách ký</button>
+          </div></div>
+          <div class="table-responsive"><table class="table table-vcenter card-table"><tbody id="dd-forms"></tbody></table></div>
+          <div class="card-footer text-secondary small">Lập phiếu → Lưu &amp; tạo PDF → Gửi khách ký. Khách tải PDF về, ký số bằng USB token rồi tải bản đã ký lên lại bằng link/QR.</div></div>
         <div class="card mb-3"><div class="card-header"><h4 class="card-title">Giấy tờ cần có</h4><div class="card-options" id="dd-progress"></div></div>
           <div class="card-body"><div class="row g-2" id="dd-slots"></div></div></div>
         <div class="card mb-3"><div class="card-header"><h4 class="card-title">Tất cả file trong hồ sơ</h4></div>
@@ -214,6 +223,6 @@
 </div></dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
-<script type="module" src="/js/documents.js?v=20261123d"></script>
+<script type="module" src="/js/documents.js?v=20261124b"></script>
 </body>
 </html>

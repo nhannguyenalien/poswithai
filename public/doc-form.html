@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Lập phiếu — POS</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
+  <link rel="stylesheet" href="/css/app.css"/>
+  <style id="sheet-css"></style>
+  <style>
+    .preview-wrap { overflow: auto; background: #e9ecf1; padding: 12px; border-radius: 8px; }
+    .preview-scale { transform-origin: top left; }
+    .lines-table input { min-width: 70px; }
+    .lines-table td { padding: 2px; }
+    .lines-table input.wide { min-width: 200px; }
+    @media print { .no-print { display: none !important; } .page-wrapper { margin: 0 !important; } }
+  </style>
+</head>
+<body>
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg no-print" data-bs-theme="dark"></aside>
+  <main class="page-wrapper">
+    <div class="page-header no-print"><div class="container-xl"><div class="row align-items-center">
+      <div class="col"><div class="text-secondary" id="crumb"></div><h2 class="page-title" id="title">Lập phiếu</h2></div>
+      <div class="col-auto btn-list">
+        <a class="btn" id="btn-back" href="/gold-forms.html">← Danh sách phiếu</a>
+        <button class="btn" id="btn-print">In</button>
+        <button class="btn" id="btn-save">Lưu nháp</button>
+        <button class="btn btn-primary" id="btn-pdf">Lưu &amp; tạo PDF</button>
+      </div>
+    </div></div></div>
+    <div class="page-body"><div class="container-xl">
+      <div id="message" role="status" class="alert alert-info no-print" hidden></div>
+      <div class="row g-3">
+        <div class="col-xl-5 no-print">
+          <div class="card"><div class="card-body" id="editor"></div></div>
+        </div>
+        <div class="col-xl-7">
+          <div class="preview-wrap"><div class="preview-scale" id="scaler"><div id="preview"></div></div></div>
+        </div>
+      </div>
+    </div></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
+<script type="module" src="/js/doc-form.js?v=20261124b"></script>
+</body>
+</html>

@@ -51,6 +51,8 @@ export const BACKUP_TABLES = [
   { name: "documents", tenantFilter: true, pk: "id" },
   { name: "doc_request_links", tenantFilter: true, pk: "id" },
   { name: "document_events", tenantFilter: true, pk: "id" },
+  { name: "doc_forms", tenantFilter: true, pk: "id" },
+  { name: "doc_form_counters", tenantFilter: true, pk: "id" },
 ];
 
 export const BACKUP_VERSION = 2;

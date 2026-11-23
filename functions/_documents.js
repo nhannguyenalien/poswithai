@@ -4,7 +4,7 @@ import { sha256Hex } from "./_auth.js";
 import { s3PutObject, s3GetObject, s3DeleteObject } from "./_s3.js";
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
-export const CATEGORIES = ["invoice", "contract", "id_document", "quotation", "receipt", "other"];
+export const CATEGORIES = ["invoice", "contract", "id_document", "quotation", "receipt", "form", "other"];
 export const REF_TYPES = ["order", "gold_invoice", "gold_order", "legacy_invoice", "contract", "other"];
 
 const OLE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
@@ -161,6 +161,45 @@ export function pageParams(url) {
 
 export function validationError(field, message) {
   return errorJson("Dữ liệu không hợp lệ", 422, "VALIDATION_ERROR", [{ field, message }]);
+}
+
+// ── Phiếu gia công (lập trong hồ sơ, khách ký số rồi gửi lại) ─────────────────
+export const FORM_TYPES = {
+  order: { label: "Đơn đặt hàng gia công", suffix: "ĐĐH" },
+  goods_in: { label: "Phiếu nhập kho", suffix: "ĐĐHPNKGC" },
+  goods_out: { label: "Phiếu xuất kho", suffix: "ĐĐHPXKGC" },
+  receipt: { label: "Phiếu thu", suffix: "PT" },
+};
+
+const pad2 = n => String(n).padStart(2, "0");
+export function formatFormNumber(seq, formType, date) {
+  return `${pad2(seq)}-${pad2(new Date(date).getUTCMonth() + 1)}/${FORM_TYPES[formType].suffix}`;
+}
+
+/** Số tiếp theo (không giữ chỗ) để gợi ý trong form. */
+export async function peekFormNumber(sql, tenantId, formType, date) {
+  const ym = new Date(date).toISOString().slice(0, 7);
+  const rows = await sql`SELECT last_no FROM doc_form_counters WHERE tenant_id = ${tenantId} AND form_type = ${formType} AND ym = ${ym}`;
+  return formatFormNumber((rows[0]?.last_no || 0) + 1, formType, date);
+}
+
+/** Cấp số phiếu nguyên tử: hai người lập cùng lúc không bao giờ trùng số. */
+export async function allocateFormNumber(sql, tenantId, formType, date) {
+  const ym = new Date(date).toISOString().slice(0, 7);
+  const rows = await sql`
+    INSERT INTO doc_form_counters (id, tenant_id, form_type, ym, last_no)
+    VALUES (${crypto.randomUUID()}, ${tenantId}, ${formType}, ${ym}, 1)
+    ON CONFLICT (tenant_id, form_type, ym) DO UPDATE SET last_no = doc_form_counters.last_no + 1
+    RETURNING last_no
+  `;
+  return formatFormNumber(rows[0].last_no, formType, date);
+}
+
+/** PDF có chữ ký số không? (nhận biết sơ bộ qua từ điển chữ ký; việc xác minh chứng thư thuộc phần mềm của người duyệt). */
+export function hasDigitalSignature(bytes) {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const text = new TextDecoder("latin1").decode(view);
+  return /\/ByteRange\s*\[/.test(text) && /\/Type\s*\/Sig\b|\/SubFilter\s*\/(adbe\.pkcs7|ETSI\.CAdES)/.test(text);
 }
 
 // ── Checklist giấy tờ theo loại giao dịch ───────────────────────────────────

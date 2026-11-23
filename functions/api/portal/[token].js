@@ -2,37 +2,13 @@
 // Khách chỉ thấy: thông tin yêu cầu + trạng thái các file chính họ đã gửi qua link này.
 // File khách gửi luôn vào trạng thái "pending" cho tới khi nhân viên duyệt.
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
-import { sha256Hex } from "../../_auth.js";
+import { NO_STORE, findLink, linkProblem } from "../../_portal.js";
 import {
   ALLOWED_EXTENSIONS, CATEGORIES, MAX_FILE_BYTES, documentStorage, storageNotConfigured,
-  storeDocument, logEvent, guessSlot, refreshDossier, slotProgress, validationError,
+  storeDocument, logEvent, guessSlot, hasDigitalSignature, refreshDossier, slotProgress, validationError, FORM_TYPES,
 } from "../../_documents.js";
 
 const MAX_FILES_PER_REQUEST = 10;
-const TOKEN_RE = /^dl_[0-9a-f]{48}$/;
-const NO_STORE = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
-
-async function findLink(sql, token) {
-  if (!TOKEN_RE.test(token || "")) return null;
-  const rows = await sql`
-    SELECT l.id, l.tenant_id, l.dossier_id, l.customer_id, l.title, l.instructions, l.max_files, l.upload_count,
-           l.auto_approve, l.slot_key, l.category,
-           l.expires_at, l.revoked_at, t.name AS business_name, c.name AS customer_name
-    FROM doc_request_links l
-    JOIN tenants t ON t.id = l.tenant_id
-    LEFT JOIN customers c ON c.id = l.customer_id
-    WHERE l.token_hash = ${await sha256Hex(token)}
-  `;
-  return rows[0] || null;
-}
-
-function linkProblem(link) {
-  if (!link) return errorJson("Link không tồn tại", 404, "LINK_NOT_FOUND");
-  if (link.revoked_at) return errorJson("Link này đã bị thu hồi. Vui lòng liên hệ doanh nghiệp để nhận link mới.", 410, "LINK_REVOKED");
-  if (new Date(link.expires_at) <= new Date()) return errorJson("Link này đã hết hạn. Vui lòng liên hệ doanh nghiệp để nhận link mới.", 410, "LINK_EXPIRED");
-  return null;
-}
-
 export async function onRequest(context) {
   const preflight = handleOptions(context.request);
   if (preflight) return preflight;
@@ -67,6 +43,21 @@ async function linkInfo(sql, link) {
     const defs = dossier.length ? (typeof dossier[0].slots === "string" ? JSON.parse(dossier[0].slots) : dossier[0].slots) : [];
     slots = slotProgress(defs, docs).map(({ key, label, required, status, reject_note }) => ({ key, label, required, status, reject_note }));
   }
+  // Phiếu nhân viên đã gửi để khách tải về ký số rồi tải bản đã ký lên lại.
+  let forms = [];
+  if (link.dossier_id && !link.auto_approve) {
+    const rows = await sql`
+      SELECT f.id, f.form_type, f.number, f.status, d.status AS signed_status, d.review_note AS signed_note
+      FROM doc_forms f LEFT JOIN documents d ON d.id = f.signed_document_id AND d.deleted_at IS NULL
+      WHERE f.tenant_id = ${link.tenant_id} AND f.dossier_id = ${link.dossier_id} AND f.status IN ('sent', 'signed')
+      ORDER BY f.created_at
+    `;
+    forms = rows.map(f => ({
+      id: f.id, title: FORM_TYPES[f.form_type].label, number: f.number,
+      state: f.status === "signed" ? "accepted" : f.signed_status === "pending" ? "uploaded" : f.signed_status === "rejected" ? "rejected" : "waiting",
+      note: f.signed_status === "rejected" ? f.signed_note : null,
+    }));
+  }
   sql`UPDATE doc_request_links SET last_used_at = now() WHERE id = ${link.id}`.catch(() => {});
   return json({
     business_name: link.business_name,
@@ -81,6 +72,7 @@ async function linkInfo(sql, link) {
     allowed_extensions: ALLOWED_EXTENSIONS,
     categories: CATEGORIES,
     slots,
+    forms,
     submissions,
   });
 }
@@ -89,6 +81,7 @@ async function receiveFiles({ request, env }, sql, link) {
   if (!documentStorage(env).ready) return storageNotConfigured();
   let form;
   try { form = await request.formData(); } catch { return errorJson("Form upload không hợp lệ", 400, "INVALID_MULTIPART_FORM"); }
+  if (String(form.get("form_id") || "")) return receiveSignedForm(sql, env, link, form);
   const files = form.getAll("file").filter(f => f instanceof File);
   if (!files.length) return validationError("file", "Vui lòng chọn file cần gửi");
   if (files.length > MAX_FILES_PER_REQUEST) return validationError("file", `Mỗi lần gửi tối đa ${MAX_FILES_PER_REQUEST} file`);
@@ -157,4 +150,49 @@ async function receiveFiles({ request, env }, sql, link) {
   }
   return json({ accepted, rejected, remaining: Math.max(0, link.max_files - reserved[0].upload_count + rejected.length) },
     accepted.length ? 201 : 422);
+}
+
+// Khách gửi lại bản PDF đã ký số của 1 phiếu. Luôn "chờ duyệt" cho tới khi nhân viên xem chữ ký.
+async function receiveSignedForm(sql, env, link, form) {
+  const file = form.get("file");
+  if (!(file instanceof File)) return validationError("file", "Vui lòng chọn file PDF đã ký");
+  if (!/\.pdf$/i.test(file.name)) return validationError("file", "Bản đã ký phải là file PDF");
+  const name = String(form.get("uploader_name") || "").trim().slice(0, 100) || "Khách (không ghi tên)";
+  const rows = await sql`
+    SELECT id, form_type, number, status, signed_document_id FROM doc_forms
+    WHERE id = ${String(form.get("form_id"))} AND tenant_id = ${link.tenant_id} AND dossier_id = ${link.dossier_id}
+      AND status IN ('sent', 'signed')
+  `;
+  if (!rows.length) return errorJson("Không tìm thấy phiếu cần ký", 404, "FORM_NOT_FOUND");
+  const target = rows[0];
+  if (target.status === "signed") return errorJson("Phiếu này đã được doanh nghiệp xác nhận, không cần gửi lại.", 409, "FORM_ALREADY_SIGNED");
+
+  const reserved = await sql`
+    UPDATE doc_request_links SET upload_count = upload_count + 1, last_used_at = now()
+    WHERE id = ${link.id} AND revoked_at IS NULL AND expires_at > now() AND upload_count + 1 <= max_files RETURNING upload_count
+  `;
+  if (!reserved.length) return errorJson("Link đã đạt số file tối đa. Vui lòng liên hệ doanh nghiệp.", 409, "LINK_LIMIT_REACHED");
+
+  const label = FORM_TYPES[target.form_type].label;
+  const signature = hasDigitalSignature(new Uint8Array(await file.arrayBuffer()));
+  const outcome = await storeDocument(sql, env, link.tenant_id, new File([file], `Bản đã ký - ${label} ${target.number.replace(/[\\/]/g, "-")}.pdf`, { type: "application/pdf" }), {
+    dossierId: link.dossier_id, customerId: link.customer_id, category: "form", source: "portal", status: "pending",
+    uploaderName: name, linkId: link.id, title: `Bản đã ký: ${label} ${target.number}`,
+  });
+  if (outcome.error) {
+    await sql`UPDATE doc_request_links SET upload_count = GREATEST(0, upload_count - 1) WHERE id = ${link.id}`;
+    const body = await outcome.error.json();
+    return errorJson(body.message, outcome.error.status, body.code);
+  }
+  // Bản ký cũ chưa được duyệt thì bỏ đi để chỉ còn bản mới nhất.
+  if (target.signed_document_id) {
+    await sql`UPDATE documents SET deleted_at = now() WHERE id = ${target.signed_document_id} AND tenant_id = ${link.tenant_id} AND status <> 'approved'`;
+  }
+  await sql`UPDATE doc_forms SET signed_document_id = ${outcome.id}, signature_detected = ${signature}, updated_at = now() WHERE id = ${target.id}`;
+  await refreshDossier(sql, link.tenant_id, link.dossier_id);
+  await logEvent(sql, link.tenant_id, {
+    documentId: outcome.id, dossierId: link.dossier_id, linkId: link.id, action: "form_signed_uploaded",
+    actor: `portal:${name}`, detail: { number: target.number, signature_detected: signature },
+  });
+  return json({ accepted: [{ file_name: outcome.fileName, size_bytes: outcome.size }], rejected: [] }, 201);
 }

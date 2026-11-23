@@ -110,3 +110,24 @@ test("slot is guessed from Vietnamese file names, only among the dossier's own s
   assert.equal(guessSlot("IMG_2031.jpg", slots), null);
   assert.equal(guessSlot("chuyen khoan.png", DEFAULT_TEMPLATES.legacy_invoice), null);
 });
+
+import { moneyWords, goldWeightWords, numberWords } from "../public/js/vi-words.js";
+import { formatFormNumber, hasDigitalSignature, FORM_TYPES } from "../functions/_documents.js";
+test("money and gold weight are written like the shop's printed forms", () => {
+  assert.equal(moneyWords(510000), "Năm trăm mười nghìn đồng y");
+  assert.equal(moneyWords(1250000), "Một triệu hai trăm năm mươi nghìn đồng y");
+  assert.equal(moneyWords(2001005), "Hai triệu không trăm lẻ một nghìn không trăm lẻ năm đồng y");
+  assert.equal(numberWords(0), "không");
+  assert.equal(goldWeightWords(3), "Ba chỉ y");
+  assert.equal(goldWeightWords(2.15), "Hai chỉ một phân năm ly y");
+  assert.equal(goldWeightWords(0.5), "Năm phân y");
+  assert.equal(goldWeightWords(12), "Mười hai chỉ y");
+});
+test("form numbers follow seq-month/suffix and PDFs with a signature dictionary are detected", () => {
+  assert.equal(formatFormNumber(1, "goods_in", "2026-07-01"), "01-07/ĐĐHPNKGC");
+  assert.equal(formatFormNumber(5, "goods_out", "2026-08-05"), "05-08/ĐĐHPXKGC");
+  assert.equal(Object.keys(FORM_TYPES).length, 4);
+  const signed = new TextEncoder().encode("<< /Type /Sig /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 30] /Contents <00> >>");
+  assert.equal(hasDigitalSignature(signed), true);
+  assert.equal(hasDigitalSignature(new TextEncoder().encode("%PDF-1.4 plain")), false);
+});

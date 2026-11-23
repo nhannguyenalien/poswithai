@@ -1,7 +1,8 @@
 import { api } from "./api.js";
 import { requireLogin, getAuthHeaders } from "./auth.js";
 import { initSidebar } from "./sidebar.js";
-import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize } from "./documents-format.js?v=20261123c";
+import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize, formState } from "./documents-format.js?v=20261124b";
+import { FORM_LABELS } from "./doc-form-render.js?v=20261124b";
 import { compressImage } from "./image-compress.js?v=20261123d";
 
 requireLogin();
@@ -13,7 +14,7 @@ const fmtDate = v => (v ? new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/
 /** Tạo phần tử DOM an toàn: mọi dữ liệu người dùng đi qua textContent, không dùng innerHTML. */
 function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
+  for (const [key, value] of Object.entries(props || {})) {
     if (key === "class") el.className = value;
     else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
     else if (value !== undefined && value !== null && value !== false) el.setAttribute(key, value === true ? "" : value);
@@ -209,7 +210,7 @@ function docRow(doc, { onChange, reviewMode = false, slots = null }) {
     td(h("div", { class: "fw-medium" }, doc.title || doc.file_name), h("div", { class: "text-secondary small" }, doc.file_name), source),
     td(doc.customer_name || "—"),
     td(doc.dossier_code ? h("span", {}, `${doc.dossier_code}`) : "—"),
-    td(slots?.length ? slotPicker(doc, slots, onChange) : (state.slotLabels[doc.slot_key] || CATEGORY_LABELS[doc.category] || doc.category)),
+    td(slots?.length && doc.category !== "form" ? slotPicker(doc, slots, onChange) : (state.slotLabels[doc.slot_key] || CATEGORY_LABELS[doc.category] || doc.category)),
     td(formatSize(Number(doc.size_bytes))),
     td(badge(STATUS_LABELS[doc.status] || doc.status, STATUS_COLORS[doc.status] || "secondary"), note),
     td(fmtDate(doc.created_at)),
@@ -472,6 +473,8 @@ async function openDossier(id) {
       try { await api.put(`/api/dossiers/${encodeURIComponent(id)}`, { status: d.status === "open" ? "closed" : "open" }); await openDossier(id); } catch (e) { fail(e); }
     };
     const refresh = () => openDossier(id);
+    state.current = { dossier: d, refresh };
+    loadForms(d, refresh);
     state.slotLabels = Object.fromEntries(data.slots.map(x => [x.key, x.label]));
     renderSlots(data.slots, d, refresh);
     $("dd-upload").onclick = () => openUpload(d, refresh);
@@ -484,6 +487,60 @@ async function openDossier(id) {
       h("div", { class: "text-secondary small" }, `${fmtDate(e.created_at)} • ${actorLabel(e.actor)}`))));
   } catch (error) { fail(error); }
 }
+// ── Phiếu gia công trong hồ sơ ───────────────────────────────────────────────
+const SIGN_INSTRUCTIONS = "Vui lòng tải các phiếu về, ký số bằng USB token rồi tải bản đã ký (PDF) lên đúng dòng của từng phiếu.";
+for (const [value, label] of Object.entries(FORM_LABELS)) $("dd-form-type").append(h("option", { value }, label));
+
+async function loadForms(dossier, refresh) {
+  try {
+    const { items } = await api.get(`/api/doc-forms?${new URLSearchParams({ dossier_id: dossier.id, limit: 100 })}`);
+    $("dd-forms").replaceChildren(...(items.length ? items.map(f => {
+      const [text, color] = formState(f);
+      return h("tr", {},
+        h("td", { class: "fw-medium" }, f.number), h("td", {}, FORM_LABELS[f.form_type]),
+        h("td", {}, h("span", { class: `badge bg-${color}-lt` }, text)),
+        h("td", { class: "text-end" }, h("div", { class: "btn-list justify-content-end flex-nowrap" },
+          h("a", { class: "btn btn-sm", href: `/doc-form.html?id=${encodeURIComponent(f.id)}` }, f.status === "draft" ? "Sửa" : "Xem"),
+          f.status === "draft" ? h("button", { class: "btn btn-sm btn-outline-danger", onclick: async () => {
+            if (!confirm(`Xoá phiếu nháp ${f.number}?`)) return;
+            try { await api.delete(`/api/doc-forms/${encodeURIComponent(f.id)}`); await refresh(); } catch (e) { fail(e); }
+          } }, "Xoá") : null)));
+    }) : [h("tr", {}, h("td", { class: "text-secondary text-center py-3" }, "Chưa có phiếu. Bấm “Lập đủ 4 phiếu” để tạo nhanh từ đơn gia công."))]));
+    state.forms = items;
+  } catch (error) { fail(error); }
+}
+$("dd-form-add").onclick = () => {
+  location.href = `/doc-form.html?dossier=${encodeURIComponent(state.current.dossier.id)}&type=${encodeURIComponent($("dd-form-type").value)}`;
+};
+$("dd-forms-all").onclick = async () => {
+  const { dossier, refresh } = state.current;
+  $("dd-forms-all").disabled = true;
+  try {
+    const have = new Set((state.forms || []).map(f => f.form_type));
+    let made = 0;
+    for (const type of Object.keys(FORM_LABELS)) {            // theo thứ tự: đơn → nhập → xuất → thu (phiếu thu lấy số PXK vừa tạo)
+      if (have.has(type)) continue;
+      const pre = await api.get(`/api/doc-forms/prefill?${new URLSearchParams({ dossier_id: dossier.id, form_type: type })}`);
+      await api.post("/api/doc-forms", { dossier_id: dossier.id, form_type: type, form_date: pre.form_date, data: pre.data });
+      made++;
+    }
+    say(made ? `Đã tạo ${made} phiếu nháp, điền sẵn từ đơn gia công. Mở từng phiếu để kiểm tra rồi “Lưu & tạo PDF”.` : "Hồ sơ đã có đủ 4 loại phiếu", "success");
+    await refresh();
+  } catch (error) { fail(error); }
+  finally { $("dd-forms-all").disabled = false; }
+};
+$("dd-forms-send").onclick = async () => {
+  const { dossier, refresh } = state.current;
+  const ready = (state.forms || []).filter(f => f.status === "draft" && f.document_id);
+  const alreadySent = (state.forms || []).some(f => f.status !== "draft");
+  if (!ready.length && !alreadySent) { say("Chưa có phiếu nào có PDF. Mở phiếu và bấm “Lưu & tạo PDF” trước.", "warning"); return; }
+  try {
+    for (const f of ready) await api.post(`/api/doc-forms/${encodeURIComponent(f.id)}/send`, {});
+    await refresh();
+    openLinkForm(dossier, refresh, { title: `Ký phiếu: ${dossier.name}`, instructions: SIGN_INSTRUCTIONS });
+  } catch (error) { fail(error); }
+};
+
 const SLOT_UI = {
   approved: ["✓ Đã duyệt", "green"], pending: ["⏳ Chờ duyệt", "orange"], rejected: ["✗ Bị từ chối", "red"], missing: ["○ Còn thiếu", "secondary"],
 };
@@ -519,10 +576,11 @@ function linkRow(link, refresh) {
 
 // ── Tạo link thu thập ────────────────────────────────────────────────────────
 let linkContext = null;
-function openLinkForm(dossier, refresh) {
+function openLinkForm(dossier, refresh, opts = {}) {
   linkContext = { dossier, refresh };
   $("form-link").reset(); $("l-result").hidden = true; $("l-msg").textContent = ""; $("l-submit").hidden = false;
-  $("l-title").value = `Bổ sung hồ sơ: ${dossier.name}`;
+  $("l-title").value = opts.title || `Bổ sung hồ sơ: ${dossier.name}`;
+  $("l-instr").value = opts.instructions || "";
   $("dlg-link").showModal();
 }
 $("form-link").addEventListener("submit", async event => {
@@ -645,5 +703,12 @@ const query = new URLSearchParams(location.search);
 if (query.get("customer_id") && query.get("customer_name")) {
   setCustomerInput($("d-customer"), query.get("customer_id"), query.get("customer_name"));
 }
-if (query.get("dossier")) { setTab("dossiers"); openDossier(query.get("dossier")); }
+if (query.get("dossier")) {
+  setTab("dossiers");
+  openDossier(query.get("dossier")).then(() => {
+    if (query.get("newlink") && state.current) {     // từ tab "Phiếu gia công" bấm Gửi khách ký: mở sẵn hộp thoại tạo link/QR
+      openLinkForm(state.current.dossier, state.current.refresh, { title: `Ký phiếu: ${state.current.dossier.name}`, instructions: SIGN_INSTRUCTIONS });
+    }
+  });
+}
 else setTab("dossiers");

@@ -39,6 +39,12 @@ export async function onRequest(context) {
   } else if (link && before[0].status === "rejected" && status !== "rejected") {
     await sql`UPDATE doc_request_links SET upload_count = upload_count + 1 WHERE id = ${link} AND tenant_id = ${auth.tenantId}`;
   }
+  // Bản đã ký của một phiếu: duyệt → phiếu hoàn tất; từ chối → quay lại "chờ khách ký lại".
+  await sql`
+    UPDATE doc_forms SET status = ${status === "approved" ? "signed" : "sent"},
+      signed_at = ${status === "approved" ? new Date().toISOString() : null}, updated_at = now()
+    WHERE signed_document_id = ${rows[0].id} AND tenant_id = ${auth.tenantId}
+  `;
   await refreshDossier(sql, auth.tenantId, rows[0].dossier_id);
   await logEvent(sql, auth.tenantId, { documentId: rows[0].id, dossierId: rows[0].dossier_id, action: status, actor: auth.userId, detail: note ? { note } : null });
   return json({ id: rows[0].id, status });

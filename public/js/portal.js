@@ -54,7 +54,68 @@ async function load() {
 }
 
 const SLOT_UI = { approved: ["✓", "text-success"], pending: ["⏳", "text-orange"], rejected: ["✗", "text-danger"], missing: ["○", "text-secondary"] };
+const FORM_STATE = {
+  waiting: ["Chờ bạn ký", "orange"], uploaded: ["Đã nhận bản ký — chờ doanh nghiệp xác nhận", "blue"],
+  rejected: ["Cần ký lại", "red"], accepted: ["✓ Đã xác nhận", "green"],
+};
+
+async function downloadForm(form, button) {
+  button.disabled = true;
+  try {
+    const res = await fetch(`/api/portal/${encodeURIComponent(token)}/forms/${encodeURIComponent(form.id)}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || `Lỗi ${res.status}`);
+    const url = URL.createObjectURL(await res.blob());
+    const a = el("a"); a.href = url; a.download = `${form.title} ${form.number.replace(/[\\/]/g, "-")}.pdf`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (error) { alert(error.message); }
+  finally { button.disabled = false; }
+}
+
+async function uploadSigned(form, file, button) {
+  if (!file) return;
+  if (!/\.pdf$/i.test(file.name)) { alert("Bản đã ký phải là file PDF."); return; }
+  if (file.size > info.max_file_mb * 1024 * 1024) { alert(`File lớn hơn ${info.max_file_mb} MB.`); return; }
+  button.disabled = true; const original = button.textContent; button.textContent = "Đang gửi…";
+  const body = new FormData();
+  body.append("file", file); body.set("form_id", form.id); body.set("uploader_name", $("p-name").value.trim());
+  try {
+    const { res, data } = await call("POST", body);
+    if (res.status === 410) { fail("Link không còn hiệu lực", data.message); return; }
+    if (!res.ok) throw new Error(data.message || `Lỗi ${res.status}`);
+    const refreshed = await call("GET");
+    if (refreshed.res.ok) { info = refreshed.data; render(); }
+  } catch (error) { alert(error.message); }
+  finally { button.disabled = false; button.textContent = original; }
+}
+
+function renderForms() {
+  const forms = info.forms || [];
+  $("forms-card").hidden = !forms.length;
+  $("forms").replaceChildren(...forms.map(form => {
+    const [text, color] = FORM_STATE[form.state];
+    const row = el("div", "list-group-item");
+    const top = el("div", "d-flex justify-content-between align-items-start gap-2");
+    top.append(el("div", "fw-medium", `${form.title} — ${form.number}`), el("span", `badge bg-${color}-lt text-wrap text-end`, text));
+    row.append(top);
+    if (form.note) row.append(el("div", "text-danger small mt-1", `Lý do: ${form.note}`));
+    const buttons = el("div", "d-flex flex-wrap gap-2 mt-2");
+    const download = el("button", "btn btn-sm", "⬇ Tải phiếu về"); download.type = "button"; download.onclick = () => downloadForm(form, download);
+    buttons.append(download);
+    if (form.state !== "accepted") {
+      const input = el("input"); input.type = "file"; input.accept = ".pdf,application/pdf"; input.hidden = true;
+      const upload = el("button", `btn btn-sm ${form.state === "waiting" || form.state === "rejected" ? "btn-primary" : ""}`, form.state === "uploaded" ? "⬆ Gửi lại bản ký" : "⬆ Tải bản đã ký lên"); upload.type = "button";
+      upload.onclick = () => input.click();
+      input.addEventListener("change", () => { const f = input.files[0]; input.value = ""; uploadSigned(form, f, upload); });
+      buttons.append(input, upload);
+    }
+    row.append(buttons);
+    return row;
+  }));
+}
+
 function render() {
+  renderForms();
   const slots = info.slots || [];
   $("need-card").hidden = !slots.length || !!info.staff_mode;
   const required = slots.filter(s => s.required);
