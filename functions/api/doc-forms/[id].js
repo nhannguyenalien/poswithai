@@ -14,12 +14,13 @@ export async function onRequest(context) {
   const sql = getDb(context.env);
   const { tenantId, userId } = auth;
 
-  const rows = await sql`SELECT * FROM doc_forms WHERE id = ${context.params.id} AND tenant_id = ${tenantId}`;
+  // to_char: driver trả cột date thành đối tượng Date; cần chuỗi YYYY-MM-DD ổn định cho form và cho lần lưu sau.
+  const rows = await sql`SELECT *, to_char(form_date, 'YYYY-MM-DD') AS form_date_text FROM doc_forms WHERE id = ${context.params.id} AND tenant_id = ${tenantId}`;
   if (!rows.length) return errorJson("Không tìm thấy phiếu", 404, "FORM_NOT_FOUND");
   const form = rows[0];
   const data = typeof form.data === "string" ? JSON.parse(form.data) : form.data;
 
-  if (method === "GET") return json({ form: { ...form, data, form_date: String(form.form_date).slice(0, 10) } });
+  if (method === "GET") return json({ form: { ...form, data, form_date: form.form_date_text } });
 
   // Phiếu đã gửi khách ký thì không sửa nội dung nữa (bản khách ký phải khớp bản đã gửi).
   if (form.status !== "draft") return errorJson("Phiếu đã gửi khách ký, không thể thay đổi. Hãy lập phiếu mới.", 409, "FORM_LOCKED");
@@ -31,7 +32,7 @@ export async function onRequest(context) {
     if (!cleaned) return validationError("data", "Nội dung phiếu không hợp lệ");
     const number = body.number === undefined ? form.number : String(body.number).trim().slice(0, 60);
     if (!number) return validationError("number", "Số phiếu không được để trống");
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(body.form_date || "") ? body.form_date : String(form.form_date).slice(0, 10);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(body.form_date || "") ? body.form_date : form.form_date_text;
     try {
       // Sửa nội dung thì PDF cũ không còn đúng: bỏ liên kết để buộc xuất lại.
       await sql`

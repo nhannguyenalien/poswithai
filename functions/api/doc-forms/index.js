@@ -45,7 +45,7 @@ export async function onRequest(context) {
     // Dùng chung cho tab "Phiếu gia công" (mọi hồ sơ) và thẻ phiếu trong 1 hồ sơ (dossier_id).
     const [items, totals] = await Promise.all([
       sql`
-        SELECT f.id, f.dossier_id, f.form_type, f.number, f.form_date, f.status, f.document_id, f.signed_document_id,
+        SELECT f.id, f.dossier_id, f.form_type, f.number, to_char(f.form_date, 'YYYY-MM-DD') AS form_date, f.status, f.document_id, f.signed_document_id,
                f.signature_detected, f.sent_at, f.signed_at, f.created_at, d.status AS signed_status, d.review_note AS signed_note,
                h.code AS dossier_code, h.ref_label, c.name AS customer_name
         FROM doc_forms f
