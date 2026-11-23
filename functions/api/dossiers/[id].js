@@ -32,7 +32,7 @@ export async function onRequest(context) {
       `,
       sql`
         SELECT id, title, token_prefix, max_files, upload_count, expires_at, revoked_at, last_used_at, created_at
-        FROM doc_request_links WHERE tenant_id = ${tenantId} AND dossier_id = ${id}
+        FROM doc_request_links WHERE tenant_id = ${tenantId} AND dossier_id = ${id} AND NOT auto_approve
         ORDER BY created_at DESC
       `,
       sql`

@@ -1,4 +1,4 @@
-import { STATUS_LABELS, formatSize } from "./documents-format.js?v=20261123b";
+import { STATUS_LABELS, formatSize } from "./documents-format.js?v=20261123c";
 
 const $ = id => document.getElementById(id);
 // Token nằm ở fragment (#...) nên không bao giờ được gửi lên server, log hay header Referer.
@@ -37,6 +37,8 @@ async function load() {
     $("p-title").textContent = data.title;
     $("p-instructions").textContent = data.instructions || "";
     $("p-hint").textContent = `PDF, Word, Excel, ảnh • tối đa ${data.max_file_mb} MB/file`;
+    $("who").hidden = !!data.staff_mode;                    // link của nhân viên: không cần hỏi tên người gửi
+    if (data.staff_mode) $("p-instructions").textContent = "Chọn ảnh hoặc file trên điện thoại. File sẽ hiện ngay trên máy tính của bạn.";
     $("p-files").accept = data.allowed_extensions.map(e => `.${e}`).join(",");
     $("camera-wrap").hidden = !matchMedia("(pointer: coarse)").matches;   // chỉ hiện nút chụp ảnh trên điện thoại/máy tính bảng
     try {
@@ -53,7 +55,7 @@ async function load() {
 const SLOT_UI = { approved: ["✓", "text-success"], pending: ["⏳", "text-orange"], rejected: ["✗", "text-danger"], missing: ["○", "text-secondary"] };
 function render() {
   const slots = info.slots || [];
-  $("need-card").hidden = !slots.length;
+  $("need-card").hidden = !slots.length || !!info.staff_mode;
   const required = slots.filter(s => s.required);
   $("need-progress").textContent = required.length ? `• đã nhận ${required.filter(s => s.status === "approved").length}/${required.length} bắt buộc` : "";
   $("need").replaceChildren(...slots.map(slot => {

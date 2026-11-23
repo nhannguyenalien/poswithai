@@ -1,7 +1,7 @@
 import { api } from "./api.js";
 import { requireLogin, getAuthHeaders } from "./auth.js";
 import { initSidebar } from "./sidebar.js";
-import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize } from "./documents-format.js?v=20261123b";
+import { CATEGORY_LABELS, REF_TYPE_LABELS, STATUS_LABELS, formatSize } from "./documents-format.js?v=20261123c";
 
 requireLogin();
 initSidebar();
@@ -300,6 +300,52 @@ $("form-upload").addEventListener("submit", async event => {
 });
 $("btn-upload").onclick = () => openUpload();
 
+// ── Tải lên bằng điện thoại (quét QR, không cần đăng nhập trên điện thoại) ─────
+let phone = null;   // { id, timer, received }
+function stopPhone({ revoke = true } = {}) {
+  if (!phone) return 0;
+  clearInterval(phone.timer);
+  const { id, received } = phone;
+  phone = null;
+  if (revoke) api.delete(`/api/doc-links/${encodeURIComponent(id)}`).catch(() => {});
+  $("u-phone-panel").hidden = true;
+  return received;
+}
+$("u-phone").onclick = async () => {
+  const cust = customerOrError($("u-customer"), $("u-msg"));
+  if (cust === undefined) return;
+  $("u-msg").textContent = "";
+  stopPhone();
+  $("u-phone").disabled = true;
+  try {
+    const link = await api.post("/api/doc-links", {
+      auto_approve: true, expires_in_minutes: 30,
+      dossier_id: $("u-dossier").value || null, customer_id: cust || null,
+      slot_key: $("u-slot-wrap").hidden ? null : ($("u-slot").value || null), category: $("u-category").value,
+    });
+    await drawQr($("u-qr"), link.url, 220);
+    $("u-phone-panel").hidden = false;
+    $("u-phone-status").textContent = "Đang chờ file từ điện thoại…";
+    const current = { id: link.id, received: 0, timer: null };
+    phone = current;
+    current.timer = setInterval(async () => {
+      try {
+        const info = await api.get(`/api/doc-links/${encodeURIComponent(current.id)}`);
+        current.received = info.files.length;
+        $("u-phone-status").textContent = info.files.length
+          ? `✓ Đã nhận ${info.files.length} file: ${info.files.map(f => f.file_name).join(", ")}`
+          : "Đang chờ file từ điện thoại…";
+        if (info.revoked_at || new Date(info.expires_at) <= new Date()) { stopPhone({ revoke: false }); $("u-phone-status").textContent += " (mã đã hết hạn)"; $("u-phone-panel").hidden = false; }
+      } catch { /* mất mạng thoáng qua: lần sau thử lại */ }
+    }, 3000);
+  } catch (error) { $("u-msg").textContent = error.message; }
+  finally { $("u-phone").disabled = false; }
+};
+$("dlg-upload").addEventListener("close", async () => {
+  const received = stopPhone();
+  if (received) { say(`Đã nhận ${received} file từ điện thoại`, "success"); await uploadContext.onDone(); }
+});
+
 // ── Danh sách tài liệu ───────────────────────────────────────────────────────
 const state = { tab: "dossiers", docPage: 1, dossierPage: 1, dossierId: null, seq: 0, view: "", slotLabels: {} };
 
@@ -484,26 +530,27 @@ $("form-link").addEventListener("submit", async event => {
   finally { $("l-submit").disabled = false; }
 });
 let qrState = null;
+/** Vẽ mã QR lên canvas (có vùng trắng quanh mã để camera quét dễ). */
+async function drawQr(canvas, url, cssSize) {
+  if (!window.qrcode) await loadScript("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js");
+  const qr = window.qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  const count = qr.getModuleCount();
+  const margin = 4;
+  const cell = Math.max(2, Math.floor(cssSize / (count + margin * 2)));
+  const size = cell * (count + margin * 2);
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = "#000";
+  for (let r = 0; r < count; r++) for (let c = 0; c < count; c++) if (qr.isDark(r, c)) ctx.fillRect((c + margin) * cell, (r + margin) * cell, cell, cell);
+  canvas.style.width = `${cssSize}px`; canvas.style.height = `${cssSize}px`;
+}
 async function showQr(url, title, expiresAt) {
   qrState = { url, title, expiresAt };
-  try {
-    if (!window.qrcode) await loadScript("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js");
-    const qr = window.qrcode(0, "M");
-    qr.addData(url);
-    qr.make();
-    const canvas = $("l-qr");
-    const count = qr.getModuleCount();
-    const margin = 4;                                   // vùng trắng quanh mã (chuẩn QR) để camera quét dễ
-    const cell = Math.max(2, Math.floor(canvas.width / (count + margin * 2)));
-    const size = cell * (count + margin * 2);
-    canvas.width = size; canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = "#000";
-    for (let r = 0; r < count; r++) for (let c = 0; c < count; c++) if (qr.isDark(r, c)) ctx.fillRect((c + margin) * cell, (r + margin) * cell, cell, cell);
-    canvas.style.width = "260px"; canvas.style.height = "260px";
-    $("l-qr-wrap").hidden = false;
-  } catch { $("l-qr-wrap").hidden = true; say("Không tạo được mã QR, hãy dùng link", "warning"); }
+  try { await drawQr($("l-qr"), url, 260); $("l-qr-wrap").hidden = false; }
+  catch { $("l-qr-wrap").hidden = true; say("Không tạo được mã QR, hãy dùng link", "warning"); }
 }
 $("l-qr-save").onclick = () => {
   const a = h("a", { href: $("l-qr").toDataURL("image/png"), download: "qr-gui-tai-lieu.png" });

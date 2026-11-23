@@ -16,6 +16,7 @@ async function findLink(sql, token) {
   if (!TOKEN_RE.test(token || "")) return null;
   const rows = await sql`
     SELECT l.id, l.tenant_id, l.dossier_id, l.customer_id, l.title, l.instructions, l.max_files, l.upload_count,
+           l.auto_approve, l.slot_key, l.category,
            l.expires_at, l.revoked_at, t.name AS business_name, c.name AS customer_name
     FROM doc_request_links l
     JOIN tenants t ON t.id = l.tenant_id
@@ -57,7 +58,7 @@ async function linkInfo(sql, link) {
   `;
   // Danh sách giấy tờ cần gửi + trạng thái từng ô (chỉ trạng thái, không lộ tên file người khác đã gửi).
   let slots = [];
-  if (link.dossier_id) {
+  if (link.dossier_id && !link.auto_approve) {
     const [dossier, docs] = await Promise.all([
       sql`SELECT slots FROM doc_dossiers WHERE id = ${link.dossier_id} AND tenant_id = ${link.tenant_id}`,
       sql`SELECT slot_key, status, review_note, created_at FROM documents
@@ -71,6 +72,7 @@ async function linkInfo(sql, link) {
     business_name: link.business_name,
     customer_name: link.customer_name,
     title: link.title,
+    staff_mode: link.auto_approve,
     instructions: link.instructions,
     expires_at: link.expires_at,
     remaining: Math.max(0, link.max_files - link.upload_count),
@@ -91,11 +93,12 @@ async function receiveFiles({ request, env }, sql, link) {
   if (!files.length) return validationError("file", "Vui lòng chọn file cần gửi");
   if (files.length > MAX_FILES_PER_REQUEST) return validationError("file", `Mỗi lần gửi tối đa ${MAX_FILES_PER_REQUEST} file`);
   // Tên không bắt buộc để khách gửi nhanh bằng cách quét QR; vẫn ghi lại để phân biệt các lần gửi.
-  const name = String(form.get("uploader_name") || "").trim().slice(0, 100) || "Khách (không ghi tên)";
+  const name = String(form.get("uploader_name") || "").trim().slice(0, 100) || (link.auto_approve ? "Điện thoại nhân viên" : "Khách (không ghi tên)");
   const contact = String(form.get("uploader_contact") || "").trim().slice(0, 100) || null;
-  let category = CATEGORIES.includes(String(form.get("category"))) ? String(form.get("category")) : "other";
-  const slotKey = String(form.get("slot_key") || "") || null;
-  if (slotKey) {
+  let category = link.category || (CATEGORIES.includes(String(form.get("category"))) ? String(form.get("category")) : "other");
+  // Link của nhân viên: ô giấy tờ do nhân viên đặt sẵn khi tạo link, người dùng điện thoại không đổi được.
+  const slotKey = link.auto_approve ? (link.slot_key || null) : (String(form.get("slot_key") || "") || null);
+  if (slotKey && !link.auto_approve) {
     const dossier = link.dossier_id
       ? await sql`SELECT slots FROM doc_dossiers WHERE id = ${link.dossier_id} AND tenant_id = ${link.tenant_id}`
       : [];
@@ -117,7 +120,7 @@ async function receiveFiles({ request, env }, sql, link) {
 
   // Khách không phải phân loại: đoán ô giấy tờ từ tên file, nhân viên kiểm tra khi duyệt.
   let guessable = [];
-  if (!slotKey && link.dossier_id) {
+  if (!slotKey && link.dossier_id && !link.auto_approve) {
     const dossier = await sql`SELECT slots FROM doc_dossiers WHERE id = ${link.dossier_id} AND tenant_id = ${link.tenant_id}`;
     guessable = dossier.length ? (typeof dossier[0].slots === "string" ? JSON.parse(dossier[0].slots) : dossier[0].slots) : [];
   }
@@ -129,7 +132,7 @@ async function receiveFiles({ request, env }, sql, link) {
     try {
       outcome = await storeDocument(sql, env, link.tenant_id, file, {
         dossierId: link.dossier_id, customerId: link.customer_id, category: guess ? guess.category : category,
-        slotKey: slotKey || guess?.key || null, source: "portal", status: "pending",
+        slotKey: slotKey || guess?.key || null, source: "portal", status: link.auto_approve ? "approved" : "pending",
         uploaderName: name, uploaderContact: contact, linkId: link.id,
       });
     } catch (error) {

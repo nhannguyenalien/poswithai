@@ -123,8 +123,16 @@
   </div>
   <div class="mb-3" id="u-slot-wrap" hidden><label class="form-label">Giấy tờ</label><select id="u-slot" class="form-select"></select></div>
   <div class="mb-3"><label class="form-label">Khách hàng</label><input id="u-customer" class="form-control" list="dl-u-customer" autocomplete="off" placeholder="Tuỳ chọn — mặc định theo hồ sơ"/><datalist id="dl-u-customer"></datalist></div>
+  <div class="mb-3">
+    <button type="button" class="btn btn-outline-primary w-100" id="u-phone">📱 Tải lên bằng điện thoại (quét mã QR, không cần đăng nhập)</button>
+    <div id="u-phone-panel" hidden class="border rounded p-3 mt-2 text-center">
+      <canvas id="u-qr" width="220" height="220" aria-label="Mã QR tải lên từ điện thoại"></canvas>
+      <div class="small text-secondary">Quét bằng camera điện thoại, chọn ảnh hoặc file rồi gửi. File vào đúng hồ sơ / giấy tờ đã chọn ở trên, trạng thái <b>đã duyệt</b>.<br/>Mã tự hết hạn sau 30 phút hoặc khi bạn đóng hộp thoại này.</div>
+      <div id="u-phone-status" class="mt-2 fw-medium" role="status"></div>
+    </div>
+  </div>
   <p id="u-msg" class="text-danger" role="alert"></p>
-  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Huỷ</button><button class="btn btn-primary" id="u-submit">Tải lên</button></div>
+  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Đóng</button><button class="btn btn-primary" id="u-submit">Tải lên</button></div>
 </form></dialog>
 
 <!-- Tạo / sửa hồ sơ -->
@@ -206,6 +214,6 @@
 </div></dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
-<script type="module" src="/js/documents.js?v=20261123b"></script>
+<script type="module" src="/js/documents.js?v=20261123c"></script>
 </body>
 </html>

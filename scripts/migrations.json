@@ -18,7 +18,8 @@
     "migrate_legacy_pos.sql",
     "migrate_gold_sales.sql",
     "migrate_documents.sql",
-    "migrate_document_checklists.sql"
+    "migrate_document_checklists.sql",
+    "migrate_document_phone_upload.sql"
   ],
   "migration_checksums": {
     "migrate_mobile_sessions.sql": "998b0e7ba12bf6dc944f9e815f9f0b401a3125cbe836c78195b69c46aea5ee02",
@@ -32,7 +33,8 @@
     "migrate_legacy_pos.sql": "33ba047ff9f8f7d19b1df8457f739596912631c3625f1ce3b59ff2d3b91fd65a",
     "migrate_gold_sales.sql": "cdbdd41a805be47ed9d11a38ad7c6954abd532e5a57c2a178652e45caff26753",
     "migrate_documents.sql": "194784811f2206e9052e0b51d54bf1ed73f648123f81329f0ebd89e3eb391abb",
-    "migrate_document_checklists.sql": "d5ecd2bd29fad5f32976986a8acde036bd2788f7d46b1ee65b3c30d96b5b82ce"
+    "migrate_document_checklists.sql": "d5ecd2bd29fad5f32976986a8acde036bd2788f7d46b1ee65b3c30d96b5b82ce",
+    "migrate_document_phone_upload.sql": "a42259d4b9bf3e3b0370a50fe06bae4b5fa06b38a4e5c943a77b1ad02ebdfcb2"
   },
   "policy": "Apply in listed order; record checksum and applied_at in schema_migrations. Never run production migrations from an app request."
 }
