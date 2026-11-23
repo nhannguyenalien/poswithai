@@ -1,6 +1,6 @@
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { requireAuth, requirePermission } from "../../_auth.js";
-import { REF_TYPES, generateDossierCode, getTemplate, resolveRef, logEvent, validationError } from "../../_documents.js";
+import { REF_TYPES, generateDossierCode, getTemplate, getTemplateFields, resolveRef, logEvent, validationError } from "../../_documents.js";
 
 // Mở hồ sơ của 1 giao dịch; chưa có thì tự tạo (mỗi giao dịch đúng 1 hồ sơ).
 export async function onRequest(context) {
@@ -28,14 +28,15 @@ export async function onRequest(context) {
   const ref = await resolveRef(sql, tenantId, refType, refId);
   if (!ref) return errorJson("Không tìm thấy giao dịch", 404, "REF_NOT_FOUND");
   const slots = await getTemplate(sql, tenantId, refType);
+  const fields = await getTemplateFields(sql, tenantId, refType);
   const id = crypto.randomUUID();
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = generateDossierCode();
     try {
       await sql`
-        INSERT INTO doc_dossiers (id, tenant_id, code, name, customer_id, ref_type, ref_id, ref_label, slots, required_total, created_by)
+        INSERT INTO doc_dossiers (id, tenant_id, code, name, customer_id, ref_type, ref_id, ref_label, slots, required_total, fields, created_by)
         VALUES (${id}, ${tenantId}, ${code}, ${`Hồ sơ ${ref.label}`}, ${ref.customerId || null}, ${refType}, ${refId}, ${ref.label},
-          ${JSON.stringify(slots)}::jsonb, ${slots.filter(s => s.required).length}, ${userId || null})
+          ${JSON.stringify(slots)}::jsonb, ${slots.filter(s => s.required).length}, ${JSON.stringify(fields)}::jsonb, ${userId || null})
       `;
       await logEvent(sql, tenantId, { dossierId: id, action: "dossier_created", actor: userId, detail: { code, name: ref.label } });
       return json({ id, code, created: true }, 201);

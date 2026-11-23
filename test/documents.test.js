@@ -142,3 +142,28 @@ test("signed vouchers map to the matching checklist slot only when the dossier h
   assert.equal(formSlotFor("receipt", DEFAULT_TEMPLATES.order), "payment");
   assert.equal(formSlotFor("goods_out", []), null);
 });
+
+import { normalizeFields, DEFAULT_FIELDS, FIELD_TYPES } from "../functions/_documents.js";
+test("custom dossier fields are typed, unique and safe", () => {
+  const { fields } = normalizeFields([
+    { label: "Ngày hẹn giao", type: "date", value: "2026-12-01" }, { label: "Ngày hẹn giao", value: "x" },
+    { label: "Giá", type: "money", value: "1500000" }, { label: "N", type: "number", value: "abc" },
+    { label: "Ghi chú", type: "note", value: "a".repeat(5000) }, { label: "Sai kiểu", type: "script", value: "<b>" }, { label: " " },
+  ]);
+  assert.deepEqual(fields.map(f => f.key), ["ngay_hen_giao", "ngay_hen_giao_2", "gia", "n", "ghi_chu", "sai_kieu"]);
+  assert.equal(fields[2].value, 1500000);
+  assert.equal(fields[3].value, null);
+  assert.equal(fields[4].value.length, 2000);
+  assert.equal(fields[5].type, "text");
+  assert.equal(normalizeFields([{ label: "A", type: "date", value: "01/12/2026" }]).fields[0].value, null);
+  assert.ok(normalizeFields("x").error);
+  assert.ok(normalizeFields(Array.from({ length: 31 }, (_, i) => ({ label: `f${i}` }))).error);
+  assert.deepEqual(FIELD_TYPES, ["text", "number", "money", "date", "note"]);
+  for (const list of Object.values(DEFAULT_FIELDS)) assert.equal(new Set(list.map(f => f.key)).size, list.length);
+});
+test("saved field keys survive a rename so values are never lost", () => {
+  const first = normalizeFields([{ label: "Số HĐ", value: "12" }]).fields;
+  const renamed = normalizeFields([{ ...first[0], label: "Số hợp đồng" }]).fields;
+  assert.equal(renamed[0].key, first[0].key);
+  assert.equal(renamed[0].value, "12");
+});

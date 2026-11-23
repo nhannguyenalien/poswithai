@@ -474,6 +474,8 @@ async function openDossier(id) {
     };
     const refresh = () => openDossier(id);
     state.current = { dossier: d, refresh };
+    renderFields(d);
+    state.slotDefs = data.slots.map(({ key, label, required, category, count }) => ({ key, label, required, category, count }));
     loadForms(d, refresh);
     state.slotLabels = Object.fromEntries(data.slots.map(x => [x.key, x.label]));
     renderSlots(data.slots, d, refresh);
@@ -541,6 +543,89 @@ $("dd-forms-send").onclick = async () => {
   } catch (error) { fail(error); }
 };
 
+// ── Trường thông tin tuỳ chỉnh của hồ sơ (tự lưu) ─────────────────────────────
+const parseJson = v => (typeof v === "string" ? JSON.parse(v) : v);
+const fieldHint = f => (f.type === "money" && f.value ? `${Number(f.value).toLocaleString("vi-VN")} đ` : "");
+let fieldTimer = null;
+
+function setFieldsStatus(text, kind = "") { const el = $("dd-fields-status"); el.textContent = text; el.className = `small ${kind === "error" ? "text-danger" : kind === "ok" ? "text-success" : "text-secondary"}`; }
+
+async function saveFields(reload = false) {
+  const { dossier } = state.current;
+  setFieldsStatus("Đang lưu…");
+  try {
+    await api.put(`/api/dossiers/${encodeURIComponent(dossier.id)}`, { fields: state.fields });
+    setFieldsStatus("Đã lưu ✓", "ok");
+    if (reload) await state.current.refresh();
+  } catch (error) { setFieldsStatus(error.message, "error"); }
+}
+const scheduleSave = () => { setFieldsStatus("Chưa lưu…"); clearTimeout(fieldTimer); fieldTimer = setTimeout(() => saveFields(), 700); };
+
+function renderFields(d) {
+  state.fields = (parseJson(d.fields) || []).map(f => ({ ...f }));
+  const body = $("dd-fields");
+  setFieldsStatus("");
+  if (!state.fields.length) { body.replaceChildren(h("div", { class: "col-12 text-secondary" }, "Chưa có trường nào. Thêm trường bên dưới (VD: Số hợp đồng, Biển số xe, Ngày hẹn giao).")); return; }
+  body.replaceChildren(...state.fields.map((f, index) => {
+    const hint = h("div", { class: "form-hint" }, fieldHint(f));
+    const common = { class: "form-control", "aria-label": f.label };
+    const control = f.type === "note" ? h("textarea", { ...common, rows: 2 }, f.value ?? "")
+      : h("input", { ...common, type: f.type === "number" || f.type === "money" ? "number" : f.type === "date" ? "date" : "text", step: "any", value: f.value ?? "" });
+    control.addEventListener("input", () => {
+      const raw = control.value;
+      f.value = raw === "" ? null : (f.type === "number" || f.type === "money") ? Number(raw) : raw;
+      hint.textContent = fieldHint(f);
+      scheduleSave();
+    });
+    const label = h("input", { class: "form-control form-control-sm border-0 px-0 fw-medium", value: f.label, "aria-label": "Tên trường", maxlength: "80" });
+    label.addEventListener("change", () => { f.label = label.value.trim() || f.label; label.value = f.label; scheduleSave(); });
+    const remove = h("button", { type: "button", class: "btn btn-sm btn-ghost-danger", title: "Xoá trường", onclick: async () => {
+      if (f.value !== null && f.value !== "" && !confirm(`Xoá trường “${f.label}” cùng giá trị đã nhập?`)) return;
+      state.fields.splice(index, 1); renderFieldsFromState(); await saveFields();
+    } }, "✕");
+    return h("div", { class: f.type === "note" ? "col-12" : "col-md-6" }, h("div", { class: "d-flex align-items-center justify-content-between" }, label, remove), control, hint);
+  }));
+}
+function renderFieldsFromState() { renderFields({ fields: state.fields }); }
+
+$("dd-field-add").addEventListener("submit", async event => {
+  event.preventDefault();
+  const label = $("fa-label").value.trim();
+  if (!label) return;
+  state.fields.push({ label, type: $("fa-type").value, value: null });
+  $("fa-label").value = "";
+  clearTimeout(fieldTimer);
+  await saveFields(true);                 // tải lại để lấy khoá do server sinh cho trường mới
+});
+
+// ── Sửa danh sách giấy tờ của riêng hồ sơ này ────────────────────────────────
+function slotRow(slot = {}) {
+  const row = h("div", { class: "d-flex gap-2 align-items-center mb-2", "data-key": slot.key || "", "data-category": slot.category || "other", "data-count": slot.count || 0 },
+    h("input", { class: "form-control form-control-sm s-label", value: slot.label || "", maxlength: "80", placeholder: "Tên giấy tờ", "aria-label": "Tên giấy tờ" }),
+    h("label", { class: "form-check mb-0 text-nowrap" }, h("input", { class: "form-check-input s-required", type: "checkbox", ...(slot.required ? { checked: "" } : {}) }), h("span", { class: "form-check-label" }, "Bắt buộc")),
+    slot.count ? h("span", { class: "badge bg-blue-lt text-nowrap", title: "Số file đang xếp vào giấy tờ này" }, `${slot.count} file`) : null,
+    h("button", { type: "button", class: "btn btn-sm btn-ghost-danger", title: "Bỏ giấy tờ", onclick: () => row.remove() }, "✕"));
+  return row;
+}
+$("dd-slots-edit").onclick = () => {
+  $("s-msg").textContent = "";
+  $("s-rows").replaceChildren(...(state.slotDefs || []).map(slotRow));
+  $("dlg-slots").showModal();
+};
+$("s-add").onclick = () => { const row = slotRow(); $("s-rows").append(row); row.querySelector(".s-label").focus(); };
+$("form-slots").addEventListener("submit", async event => {
+  event.preventDefault();
+  const rows = [...$("s-rows").children];
+  const slots = rows.map(r => ({ key: r.dataset.key || undefined, category: r.dataset.category, label: r.querySelector(".s-label").value.trim(), required: r.querySelector(".s-required").checked })).filter(s => s.label);
+  const kept = new Set(slots.map(s => s.key).filter(Boolean));
+  const dropped = (state.slotDefs || []).filter(s => !kept.has(s.key) && s.count);
+  if (dropped.length && !confirm(`Bỏ ${dropped.map(s => `“${s.label}”`).join(", ")}? Các file đã xếp vào đó vẫn được giữ, chỉ chuyển sang “chưa phân loại”.`)) return;
+  try {
+    await api.put(`/api/dossiers/${encodeURIComponent(state.current.dossier.id)}`, { slots });
+    $("dlg-slots").close(); say("Đã cập nhật danh sách giấy tờ", "success"); await state.current.refresh();
+  } catch (error) { $("s-msg").textContent = error.message; }
+});
+
 const SLOT_UI = {
   approved: ["✓ Đã duyệt", "green"], pending: ["⏳ Chờ duyệt", "orange"], rejected: ["✗ Bị từ chối", "red"], missing: ["○ Còn thiếu", "secondary"],
 };
@@ -548,7 +633,7 @@ function renderSlots(slots, dossier, refresh) {
   const required = slots.filter(x => x.required);
   const done = required.filter(x => x.status === "approved").length;
   $("dd-progress").textContent = required.length ? `${done}/${required.length} giấy tờ bắt buộc đã duyệt` : "";
-  $("dd-slots").parentElement.parentElement.hidden = !slots.length;
+  if (!slots.length) { $("dd-slots").replaceChildren(h("div", { class: "col-12 text-secondary" }, "Hồ sơ này chưa có danh sách giấy tờ. Bấm “Sửa danh sách” để thêm.")); return; }
   $("dd-slots").replaceChildren(...slots.map(slot => {
     const [text, color] = SLOT_UI[slot.status];
     return h("div", { class: "col-md-6 col-xl-4" }, h("div", { class: `card card-sm border-${slot.status === "missing" && slot.required ? "warning" : color === "secondary" ? "light" : color}` }, h("div", { class: "card-body" },
@@ -663,6 +748,7 @@ const TEMPLATE_TYPES = ["order", "gold_invoice", "gold_order", "legacy_invoice",
 function showTemplate() {
   const type = $("t-type").value;
   $("t-lines").value = (templates[type]?.slots || []).map(x => `${x.required ? "* " : ""}${x.label}`).join("\n");
+  $("t-fields").value = (templates[type]?.fields || []).map(f => (f.type && f.type !== "text" ? `${f.label} | ${f.type}` : f.label)).join("\n");
   $("t-msg").textContent = templates[type]?.customized ? "Đang dùng mẫu riêng của cửa hàng." : "Đang dùng mẫu mặc định.";
   $("t-msg").className = "text-secondary";
 }
@@ -685,15 +771,20 @@ $("form-templates").addEventListener("submit", async event => {
     return { label, required, key: old.get(label)?.key, category: old.get(label)?.category };
   });
   try {
-    const saved = await api.put("/api/doc-templates", { ref_type: type, slots });
-    templates[type] = { slots: saved.slots, customized: true };
+    const oldFields = new Map((templates[type]?.fields || []).map(f => [f.label, f]));
+    const fields = $("t-fields").value.split("\n").map(line => line.trim()).filter(Boolean).map(line => {
+      const [label, kind] = line.split("|").map(part => part.trim());
+      return { label, type: ["text", "note", "number", "money", "date"].includes(kind) ? kind : "text", key: oldFields.get(label)?.key };
+    });
+    const saved = await api.put("/api/doc-templates", { ref_type: type, slots, fields });
+    templates[type] = { slots: saved.slots, fields: saved.fields, customized: true };
     showTemplate(); $("t-msg").textContent = "Đã lưu mẫu."; $("t-msg").className = "text-success";
   } catch (error) { $("t-msg").textContent = error.message; $("t-msg").className = "text-danger"; }
 });
 $("t-reset").onclick = async () => {
   try {
     const saved = await api.put("/api/doc-templates", { ref_type: $("t-type").value, reset: true });
-    templates[$("t-type").value] = { slots: saved.slots, customized: false };
+    templates[$("t-type").value] = { slots: saved.slots, fields: saved.fields, customized: false };
     showTemplate();
   } catch (error) { fail(error); }
 };

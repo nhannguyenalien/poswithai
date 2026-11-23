@@ -276,6 +276,51 @@ export function normalizeSlots(input) {
   return { slots };
 }
 
+// ── Trường thông tin tuỳ chỉnh của hồ sơ ─────────────────────────────────────
+export const FIELD_TYPES = ["text", "number", "money", "date", "note"];
+const field = (label, type = "text") => ({ key: slugify(label), label, type, value: null });
+export const DEFAULT_FIELDS = {
+  order: [field("Nhân viên phụ trách")],
+  gold_invoice: [field("Số hợp đồng"), field("Nhân viên phụ trách")],
+  gold_order: [field("Ngày hẹn giao", "date"), field("Nhân viên phụ trách")],
+  legacy_invoice: [],
+  contract: [field("Số hợp đồng"), field("Giá trị hợp đồng", "money"), field("Ngày hiệu lực", "date"), field("Ngày hết hạn", "date")],
+  other: [],
+};
+
+function coerceValue(type, value) {
+  if (value === null || value === undefined || value === "") return null;
+  if (type === "number" || type === "money") { const n = Number(value); return Number.isFinite(n) ? n : null; }
+  if (type === "date") return /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value) : null;
+  return String(value).slice(0, type === "note" ? 2000 : 300);
+}
+
+/** Làm sạch danh sách trường: nhãn bắt buộc, khoá duy nhất (giữ khoá cũ để không mất dữ liệu), ép kiểu giá trị. */
+export function normalizeFields(input) {
+  if (!Array.isArray(input)) return { error: "Danh sách trường không hợp lệ" };
+  if (input.length > 30) return { error: "Tối đa 30 trường thông tin mỗi hồ sơ" };
+  const seen = new Set();
+  const fields = [];
+  for (const item of input) {
+    const label = String(item?.label || "").trim().slice(0, 80);
+    if (!label) continue;
+    const type = FIELD_TYPES.includes(item.type) ? item.type : "text";
+    let key = slugify(item.key || label) || "truong";
+    for (let n = 2; seen.has(key); n++) key = `${key.replace(/_\d+$/, "")}_${n}`;
+    seen.add(key);
+    fields.push({ key, label, type, value: coerceValue(type, item.value) });
+  }
+  return { fields };
+}
+
+/** Trường mặc định của cửa hàng cho 1 loại giao dịch (giá trị rỗng) — chụp vào hồ sơ lúc tạo. */
+export async function getTemplateFields(sql, tenantId, refType) {
+  const rows = await sql`SELECT fields FROM doc_templates WHERE tenant_id = ${tenantId} AND ref_type = ${refType}`;
+  const custom = rows[0]?.fields;
+  const defs = custom ? (typeof custom === "string" ? JSON.parse(custom) : custom) : (DEFAULT_FIELDS[refType] || []);
+  return defs.map(f => ({ key: f.key, label: f.label, type: f.type, value: null }));
+}
+
 export async function getTemplate(sql, tenantId, refType) {
   const rows = await sql`SELECT slots FROM doc_templates WHERE tenant_id = ${tenantId} AND ref_type = ${refType}`;
   if (rows.length) return typeof rows[0].slots === "string" ? JSON.parse(rows[0].slots) : rows[0].slots;

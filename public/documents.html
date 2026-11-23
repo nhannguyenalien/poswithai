@@ -94,6 +94,17 @@
             </div>
           </div>
         </div></div>
+        <div class="card mb-3" id="dd-fields-card"><div class="card-header"><h4 class="card-title">Thông tin hồ sơ</h4>
+          <div class="card-options"><span id="dd-fields-status" class="text-secondary small" role="status"></span></div></div>
+          <div class="card-body">
+            <div class="row g-3" id="dd-fields"></div>
+            <form id="dd-field-add" class="row g-2 align-items-end mt-1">
+              <div class="col-sm-5"><input id="fa-label" class="form-control form-control-sm" maxlength="80" placeholder="Thêm trường mới (VD: Biển số xe, Số hợp đồng…)" aria-label="Tên trường mới" required/></div>
+              <div class="col-sm-4"><select id="fa-type" class="form-select form-select-sm" aria-label="Kiểu dữ liệu">
+                <option value="text">Chữ ngắn</option><option value="note">Ghi chú dài</option><option value="number">Số</option><option value="money">Tiền (VNĐ)</option><option value="date">Ngày</option></select></div>
+              <div class="col-sm-3 d-grid"><button class="btn btn-sm">+ Thêm trường</button></div>
+            </form>
+          </div></div>
         <div class="card mb-3" id="dd-forms-card"><div class="card-header"><h4 class="card-title">Phiếu gia công</h4>
           <div class="card-options btn-list">
             <select id="dd-form-type" class="form-select form-select-sm w-auto" aria-label="Loại phiếu"></select>
@@ -103,7 +114,7 @@
           </div></div>
           <div class="table-responsive"><table class="table table-vcenter card-table"><tbody id="dd-forms"></tbody></table></div>
           <div class="card-footer text-secondary small">Lập phiếu → Lưu &amp; tạo PDF → Gửi khách ký. Khách tải PDF về, ký số bằng USB token rồi tải bản đã ký lên lại bằng link/QR.</div></div>
-        <div class="card mb-3"><div class="card-header"><h4 class="card-title">Giấy tờ cần có</h4><div class="card-options" id="dd-progress"></div></div>
+        <div class="card mb-3"><div class="card-header"><h4 class="card-title">Giấy tờ cần có</h4><div class="card-options"><span id="dd-progress" class="me-3"></span><button class="btn btn-sm" id="dd-slots-edit">Sửa danh sách</button></div></div>
           <div class="card-body"><div class="row g-2" id="dd-slots"></div></div></div>
         <div class="card mb-3"><div class="card-header"><h4 class="card-title">Tất cả file trong hồ sơ</h4></div>
           <div class="table-responsive"><table class="table table-vcenter card-table">
@@ -202,12 +213,24 @@
   <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Đóng</button><button class="btn btn-primary" id="l-submit">Tạo link</button></div>
 </form></dialog>
 
+<!-- Sửa danh sách giấy tờ của 1 hồ sơ -->
+<dialog id="dlg-slots"><form method="dialog" id="form-slots">
+  <h3>Giấy tờ cần có của hồ sơ này</h3>
+  <p class="text-secondary">Thêm giấy tờ còn thiếu, đổi tên, đặt bắt buộc hoặc bỏ bớt. Chỉ áp dụng cho <b>hồ sơ này</b>; muốn đổi cho mọi hồ sơ mới thì dùng “Mẫu giấy tờ”.</p>
+  <div id="s-rows" class="mb-2"></div>
+  <button type="button" class="btn btn-sm mb-3" id="s-add">+ Thêm giấy tờ</button>
+  <p id="s-msg" class="text-danger" role="alert"></p>
+  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Huỷ</button><button class="btn btn-primary">Lưu danh sách</button></div>
+</form></dialog>
+
 <!-- Mẫu giấy tờ -->
 <dialog id="dlg-templates"><form method="dialog" id="form-templates">
   <h3>Mẫu giấy tờ theo loại giao dịch</h3>
   <p class="text-secondary">Mỗi dòng là một loại giấy tờ. Đặt dấu <b>*</b> đầu dòng nếu bắt buộc. Mẫu mới áp dụng cho hồ sơ tạo sau; hồ sơ đã có giữ nguyên danh sách cũ.</p>
   <div class="mb-3"><select id="t-type" class="form-select"></select></div>
-  <div class="mb-3"><textarea id="t-lines" class="form-control" rows="9" spellcheck="false"></textarea></div>
+  <div class="mb-3"><label class="form-label">Giấy tờ cần có</label><textarea id="t-lines" class="form-control" rows="7" spellcheck="false"></textarea></div>
+  <div class="mb-3"><label class="form-label">Trường thông tin của hồ sơ <span class="text-secondary fw-normal">(mỗi dòng: <code>Tên | loại</code>; loại: text, note, number, money, date)</span></label>
+    <textarea id="t-fields" class="form-control" rows="4" spellcheck="false" placeholder="Ngày hẹn giao | date&#10;Nhân viên phụ trách"></textarea></div>
   <p id="t-msg" class="text-danger" role="alert"></p>
   <div class="d-flex justify-content-between"><button type="button" class="btn btn-ghost-danger" id="t-reset">Về mẫu mặc định</button>
     <div class="d-flex gap-2"><button type="button" class="btn" data-close>Đóng</button><button class="btn btn-primary">Lưu mẫu</button></div></div>
@@ -223,6 +246,6 @@
 </div></dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
-<script type="module" src="/js/documents.js?v=20261124c"></script>
+<script type="module" src="/js/documents.js?v=20261125a"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { requireAuth, requirePermission } from "../../_auth.js";
-import { REF_TYPES, generateDossierCode, getTemplate, logEvent, pageParams, validationError } from "../../_documents.js";
+import { REF_TYPES, generateDossierCode, getTemplate, getTemplateFields, logEvent, pageParams, validationError } from "../../_documents.js";
 
 export async function onRequest(context) {
   const preflight = handleOptions(context.request);
@@ -33,7 +33,7 @@ async function listDossiers({ request, env }, { tenantId }) {
       FROM doc_dossiers h LEFT JOIN customers c ON c.id = h.customer_id
       WHERE h.tenant_id = ${tenantId}
         AND (${q} = '' OR h.name ILIKE ${like} OR h.code ILIKE ${like} OR h.ref_label ILIKE ${like} OR h.ref_id ILIKE ${like}
-             OR c.name ILIKE ${like} OR c.phone ILIKE ${like})
+             OR c.name ILIKE ${like} OR c.phone ILIKE ${like} OR h.fields::text ILIKE ${like})
         AND (${customerId} = '' OR h.customer_id = ${customerId})
         AND (${status} = '' OR h.status = ${status})
         AND (${refType} = '' OR h.ref_type = ${refType})
@@ -50,7 +50,7 @@ async function listDossiers({ request, env }, { tenantId }) {
       FROM doc_dossiers h LEFT JOIN customers c ON c.id = h.customer_id
       WHERE h.tenant_id = ${tenantId}
         AND (${q} = '' OR h.name ILIKE ${like} OR h.code ILIKE ${like} OR h.ref_label ILIKE ${like} OR h.ref_id ILIKE ${like}
-             OR c.name ILIKE ${like} OR c.phone ILIKE ${like})
+             OR c.name ILIKE ${like} OR c.phone ILIKE ${like} OR h.fields::text ILIKE ${like})
         AND (${customerId} = '' OR h.customer_id = ${customerId})
         AND (${status} = '' OR h.status = ${status})
         AND (${refType} = '' OR h.ref_type = ${refType})
@@ -81,14 +81,15 @@ async function createDossier({ request, env }, { tenantId, userId }) {
   const description = body.description ? String(body.description).trim().slice(0, 1000) : null;
 
   const slots = await getTemplate(sql, tenantId, refType || "other");
+  const fields = await getTemplateFields(sql, tenantId, refType || "other");
   const id = crypto.randomUUID();
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = generateDossierCode();
     try {
       await sql`
-        INSERT INTO doc_dossiers (id, tenant_id, code, name, customer_id, ref_type, ref_id, ref_label, description, slots, required_total, created_by)
+        INSERT INTO doc_dossiers (id, tenant_id, code, name, customer_id, ref_type, ref_id, ref_label, description, slots, required_total, fields, created_by)
         VALUES (${id}, ${tenantId}, ${code}, ${name}, ${customerId}, ${refType}, ${refId}, ${refId}, ${description},
-          ${JSON.stringify(slots)}::jsonb, ${slots.filter(s => s.required).length}, ${userId || null})
+          ${JSON.stringify(slots)}::jsonb, ${slots.filter(s => s.required).length}, ${JSON.stringify(fields)}::jsonb, ${userId || null})
       `;
       await logEvent(sql, tenantId, { dossierId: id, action: "dossier_created", actor: userId, detail: { code, name } });
       return json({ id, code, name }, 201);
