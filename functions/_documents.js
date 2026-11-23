@@ -288,11 +288,17 @@ export const DEFAULT_FIELDS = {
   other: [],
 };
 
+/**
+ * Giá trị trường: nhập kiểu gì cũng được, KHÔNG bao giờ bỏ mất chữ người dùng gõ.
+ * Kiểu (số / tiền / ngày) chỉ để gợi ý hiển thị; chuỗi không đúng dạng vẫn được giữ nguyên.
+ */
 function coerceValue(type, value) {
-  if (value === null || value === undefined || value === "") return null;
-  if (type === "number" || type === "money") { const n = Number(value); return Number.isFinite(n) ? n : null; }
-  if (type === "date") return /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value) : null;
-  return String(value).slice(0, type === "note" ? 2000 : 300);
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const text = String(value).trim();
+  if (text === "") return null;
+  if ((type === "number" || type === "money") && /^-?\d+(\.\d+)?$/.test(text)) return Number(text);   // "1500000" → số; "1,5 triệu" giữ nguyên chữ
+  return text.slice(0, type === "note" ? 2000 : 300);
 }
 
 /** Làm sạch danh sách trường: nhãn bắt buộc, khoá duy nhất (giữ khoá cũ để không mất dữ liệu), ép kiểu giá trị. */

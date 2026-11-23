@@ -33,7 +33,9 @@ function say(text, kind = "info") {
   box.hidden = !text;
   if (text && kind !== "danger") setTimeout(() => { if (box.textContent === text) box.hidden = true; }, 5000);
 }
-const fail = error => say(error?.message || String(error), "danger");
+// "Không tìm thấy hồ sơ" thường là do trang đang mở một hồ sơ đã bị xoá: nói rõ để người dùng biết phải làm gì.
+const friendly = message => (/không tìm thấy hồ sơ/i.test(message || "") ? "Hồ sơ này không còn tồn tại (có thể đã bị xoá). Hãy quay lại danh sách hồ sơ." : message);
+const fail = error => say(friendly(error?.message || String(error)), "danger");
 
 // ── Dialog helpers ───────────────────────────────────────────────────────────
 for (const dlg of document.querySelectorAll("dialog")) {
@@ -545,10 +547,15 @@ $("dd-forms-send").onclick = async () => {
 
 // ── Trường thông tin tuỳ chỉnh của hồ sơ (tự lưu) ─────────────────────────────
 const parseJson = v => (typeof v === "string" ? JSON.parse(v) : v);
-const fieldHint = f => (f.type === "money" && f.value ? `${Number(f.value).toLocaleString("vi-VN")} đ` : "");
+const isoToVn = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v).split("-").reverse().join("/") : String(v ?? ""));
+function fieldHint(f) {                       // gợi ý hiển thị, không bao giờ chặn nhập
+  if (f.type !== "money" || f.value === null || f.value === "") return "";
+  const text = String(f.value).trim();
+  return typeof f.value === "number" || /^\d+$/.test(text) || /^\d{1,3}([.,\s]\d{3})+$/.test(text) ? `${Number(text.replace(/[.,\s]/g, "")).toLocaleString("vi-VN")} đ` : "";
+}
 let fieldTimer = null;
 
-function setFieldsStatus(text, kind = "") { const el = $("dd-fields-status"); el.textContent = text; el.className = `small ${kind === "error" ? "text-danger" : kind === "ok" ? "text-success" : "text-secondary"}`; }
+function setFieldsStatus(text, kind = "") { const el = $("dd-fields-status"); el.textContent = text; if (kind === "error" && text.startsWith("Hồ sơ này không còn")) el.append(" ", h("a", { href: "/documents.html" }, "Về danh sách")); el.className = `small ${kind === "error" ? "text-danger" : kind === "ok" ? "text-success" : "text-secondary"}`; }
 
 async function saveFields(reload = false) {
   const { dossier } = state.current;
@@ -557,7 +564,7 @@ async function saveFields(reload = false) {
     await api.put(`/api/dossiers/${encodeURIComponent(dossier.id)}`, { fields: state.fields });
     setFieldsStatus("Đã lưu ✓", "ok");
     if (reload) await state.current.refresh();
-  } catch (error) { setFieldsStatus(error.message, "error"); }
+  } catch (error) { setFieldsStatus(friendly(error.message), "error"); }
 }
 const scheduleSave = () => { setFieldsStatus("Chưa lưu…"); clearTimeout(fieldTimer); fieldTimer = setTimeout(() => saveFields(), 700); };
 
@@ -569,21 +576,29 @@ function renderFields(d) {
   body.replaceChildren(...state.fields.map((f, index) => {
     const hint = h("div", { class: "form-hint" }, fieldHint(f));
     const common = { class: "form-control", "aria-label": f.label };
+    // Mọi kiểu đều là ô chữ tự do: gõ gì cũng được ("sáng mai", "1,5 triệu", "tuần sau"…). Kiểu chỉ để gợi ý.
+    const placeholder = f.type === "date" ? "dd/mm/yyyy hoặc ghi tự do" : f.type === "money" ? "VD: 1500000 hoặc 1,5 triệu" : f.type === "number" ? "Số hoặc chữ" : "";
     const control = f.type === "note" ? h("textarea", { ...common, rows: 2 }, f.value ?? "")
-      : h("input", { ...common, type: f.type === "number" || f.type === "money" ? "number" : f.type === "date" ? "date" : "text", step: "any", value: f.value ?? "" });
+      : h("input", { ...common, type: "text", inputmode: f.type === "number" || f.type === "money" ? "decimal" : "text", placeholder, value: f.type === "date" ? isoToVn(f.value) : (f.value ?? "") });
     control.addEventListener("input", () => {
       const raw = control.value;
-      f.value = raw === "" ? null : (f.type === "number" || f.type === "money") ? Number(raw) : raw;
+      f.value = raw.trim() === "" ? null : ((f.type === "number" || f.type === "money") && /^-?\d+(\.\d+)?$/.test(raw.trim())) ? Number(raw.trim()) : raw;
       hint.textContent = fieldHint(f);
       scheduleSave();
     });
+    let inputEl = control;
+    if (f.type === "date") {                // nút 📅 chọn lịch (tuỳ chọn), vẫn có thể gõ tay
+      const picker = h("input", { type: "date", class: "visually-hidden", tabindex: "-1", "aria-hidden": "true" });
+      picker.addEventListener("change", () => { control.value = picker.value ? picker.value.split("-").reverse().join("/") : ""; control.dispatchEvent(new Event("input", { bubbles: true })); });
+      inputEl = h("div", { class: "input-group" }, control, h("button", { type: "button", class: "btn", title: "Chọn ngày từ lịch", onclick: () => (picker.showPicker ? picker.showPicker() : picker.click()) }, "📅"), picker);
+    }
     const label = h("input", { class: "form-control form-control-sm border-0 px-0 fw-medium", value: f.label, "aria-label": "Tên trường", maxlength: "80" });
     label.addEventListener("change", () => { f.label = label.value.trim() || f.label; label.value = f.label; scheduleSave(); });
     const remove = h("button", { type: "button", class: "btn btn-sm btn-ghost-danger", title: "Xoá trường", onclick: async () => {
       if (f.value !== null && f.value !== "" && !confirm(`Xoá trường “${f.label}” cùng giá trị đã nhập?`)) return;
       state.fields.splice(index, 1); renderFieldsFromState(); await saveFields();
     } }, "✕");
-    return h("div", { class: f.type === "note" ? "col-12" : "col-md-6" }, h("div", { class: "d-flex align-items-center justify-content-between" }, label, remove), control, hint);
+    return h("div", { class: f.type === "note" ? "col-12" : "col-md-6" }, h("div", { class: "d-flex align-items-center justify-content-between" }, label, remove), inputEl, hint);
   }));
 }
 function renderFieldsFromState() { renderFields({ fields: state.fields }); }

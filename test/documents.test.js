@@ -144,7 +144,7 @@ test("signed vouchers map to the matching checklist slot only when the dossier h
 });
 
 import { normalizeFields, DEFAULT_FIELDS, FIELD_TYPES } from "../functions/_documents.js";
-test("custom dossier fields are typed, unique and safe", () => {
+test("custom dossier fields are unique and safe, and never lose what the user typed", () => {
   const { fields } = normalizeFields([
     { label: "Ngày hẹn giao", type: "date", value: "2026-12-01" }, { label: "Ngày hẹn giao", value: "x" },
     { label: "Giá", type: "money", value: "1500000" }, { label: "N", type: "number", value: "abc" },
@@ -152,10 +152,13 @@ test("custom dossier fields are typed, unique and safe", () => {
   ]);
   assert.deepEqual(fields.map(f => f.key), ["ngay_hen_giao", "ngay_hen_giao_2", "gia", "n", "ghi_chu", "sai_kieu"]);
   assert.equal(fields[2].value, 1500000);
-  assert.equal(fields[3].value, null);
+  assert.equal(fields[3].value, "abc");                 // không phải số vẫn giữ nguyên chữ đã gõ
   assert.equal(fields[4].value.length, 2000);
   assert.equal(fields[5].type, "text");
-  assert.equal(normalizeFields([{ label: "A", type: "date", value: "01/12/2026" }]).fields[0].value, null);
+  assert.equal(normalizeFields([{ label: "A", type: "date", value: "sáng mai" }]).fields[0].value, "sáng mai");
+  assert.equal(normalizeFields([{ label: "A", type: "date", value: "01/12/2026" }]).fields[0].value, "01/12/2026");
+  assert.equal(normalizeFields([{ label: "A", type: "money", value: "1,5 triệu" }]).fields[0].value, "1,5 triệu");
+  assert.equal(normalizeFields([{ label: "A", type: "money", value: "" }]).fields[0].value, null);
   assert.ok(normalizeFields("x").error);
   assert.ok(normalizeFields(Array.from({ length: 31 }, (_, i) => ({ label: `f${i}` }))).error);
   assert.deepEqual(FIELD_TYPES, ["text", "number", "money", "date", "note"]);
