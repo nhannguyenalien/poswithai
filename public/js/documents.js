@@ -396,7 +396,7 @@ async function openDossier(id) {
     const d = data.dossier;
     showView("dossier");
     $("dd-name").textContent = `${d.code} — ${d.name}`;
-    $("dd-meta").textContent = [d.customer_name ? `Khách: ${d.customer_name}` : null, d.ref_type ? `${REF_TYPE_LABELS[d.ref_type] || d.ref_type}${d.ref_id ? `: ${d.ref_id}` : ""}` : null, d.status === "open" ? "Đang mở" : "Đã đóng"].filter(Boolean).join(" • ");
+    $("dd-meta").textContent = [d.customer_name ? `Khách: ${d.customer_name}` : null, d.ref_type ? (d.ref_label || `${REF_TYPE_LABELS[d.ref_type] || d.ref_type}${d.ref_id ? `: ${d.ref_id}` : ""}`) : null, d.status === "open" ? "Đang mở" : "Đã đóng"].filter(Boolean).join(" • ");
     $("dd-desc").textContent = d.description || "";
     $("dd-toggle").textContent = d.status === "open" ? "Đóng hồ sơ" : "Mở lại";
     $("dd-edit").onclick = () => openDossierForm(d);
