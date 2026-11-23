@@ -1,6 +1,6 @@
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { requireAuth, requirePermission } from "../../_auth.js";
-import { REF_TYPES, generateDossierCode, logEvent, pageParams, validationError } from "../../_documents.js";
+import { REF_TYPES, generateDossierCode, getTemplate, logEvent, pageParams, validationError } from "../../_documents.js";
 
 export async function onRequest(context) {
   const preflight = handleOptions(context.request);
@@ -25,31 +25,40 @@ async function listDossiers({ request, env }, { tenantId }) {
   const status = url.searchParams.get("status") || "";
   const refType = url.searchParams.get("ref_type") || "";
   const refId = url.searchParams.get("ref_id") || "";
+  const view = url.searchParams.get("view") || "";   // missing | pending | complete
   const [items, totals] = await Promise.all([
     sql`
-      SELECT h.id, h.code, h.name, h.status, h.ref_type, h.ref_id, h.customer_id, c.name AS customer_name,
-             h.created_at, h.updated_at,
-             (SELECT COUNT(*)::int FROM documents d WHERE d.dossier_id = h.id AND d.deleted_at IS NULL) AS document_count,
-             (SELECT COUNT(*)::int FROM documents d WHERE d.dossier_id = h.id AND d.deleted_at IS NULL AND d.status = 'pending') AS pending_count
+      SELECT h.id, h.code, h.name, h.status, h.ref_type, h.ref_id, h.ref_label, h.customer_id, c.name AS customer_name,
+             h.created_at, h.updated_at, h.document_count, h.pending_count, h.required_total, h.required_done
       FROM doc_dossiers h LEFT JOIN customers c ON c.id = h.customer_id
       WHERE h.tenant_id = ${tenantId}
-        AND (${q} = '' OR h.name ILIKE ${like} OR h.code ILIKE ${like} OR h.ref_id ILIKE ${like} OR c.name ILIKE ${like})
+        AND (${q} = '' OR h.name ILIKE ${like} OR h.code ILIKE ${like} OR h.ref_label ILIKE ${like} OR h.ref_id ILIKE ${like}
+             OR c.name ILIKE ${like} OR c.phone ILIKE ${like})
         AND (${customerId} = '' OR h.customer_id = ${customerId})
         AND (${status} = '' OR h.status = ${status})
         AND (${refType} = '' OR h.ref_type = ${refType})
         AND (${refId} = '' OR h.ref_id = ${refId})
-      ORDER BY h.created_at DESC, h.id DESC
+        AND (${view} = ''
+             OR (${view} = 'missing' AND h.status = 'open' AND h.required_done < h.required_total)
+             OR (${view} = 'pending' AND h.pending_count > 0)
+             OR (${view} = 'complete' AND h.required_total > 0 AND h.required_done >= h.required_total))
+      ORDER BY (h.pending_count > 0) DESC, h.updated_at DESC, h.id DESC
       LIMIT ${limit} OFFSET ${offset}
     `,
     sql`
       SELECT COUNT(*)::int AS count
       FROM doc_dossiers h LEFT JOIN customers c ON c.id = h.customer_id
       WHERE h.tenant_id = ${tenantId}
-        AND (${q} = '' OR h.name ILIKE ${like} OR h.code ILIKE ${like} OR h.ref_id ILIKE ${like} OR c.name ILIKE ${like})
+        AND (${q} = '' OR h.name ILIKE ${like} OR h.code ILIKE ${like} OR h.ref_label ILIKE ${like} OR h.ref_id ILIKE ${like}
+             OR c.name ILIKE ${like} OR c.phone ILIKE ${like})
         AND (${customerId} = '' OR h.customer_id = ${customerId})
         AND (${status} = '' OR h.status = ${status})
         AND (${refType} = '' OR h.ref_type = ${refType})
         AND (${refId} = '' OR h.ref_id = ${refId})
+        AND (${view} = ''
+             OR (${view} = 'missing' AND h.status = 'open' AND h.required_done < h.required_total)
+             OR (${view} = 'pending' AND h.pending_count > 0)
+             OR (${view} = 'complete' AND h.required_total > 0 AND h.required_done >= h.required_total))
     `,
   ]);
   return json({ items, total: totals[0].count, page, limit });
@@ -71,17 +80,22 @@ async function createDossier({ request, env }, { tenantId, userId }) {
   }
   const description = body.description ? String(body.description).trim().slice(0, 1000) : null;
 
+  const slots = await getTemplate(sql, tenantId, refType || "other");
   const id = crypto.randomUUID();
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = generateDossierCode();
     try {
       await sql`
-        INSERT INTO doc_dossiers (id, tenant_id, code, name, customer_id, ref_type, ref_id, description, created_by)
-        VALUES (${id}, ${tenantId}, ${code}, ${name}, ${customerId}, ${refType}, ${refId}, ${description}, ${userId || null})
+        INSERT INTO doc_dossiers (id, tenant_id, code, name, customer_id, ref_type, ref_id, ref_label, description, slots, required_total, created_by)
+        VALUES (${id}, ${tenantId}, ${code}, ${name}, ${customerId}, ${refType}, ${refId}, ${refId}, ${description},
+          ${JSON.stringify(slots)}::jsonb, ${slots.filter(s => s.required).length}, ${userId || null})
       `;
       await logEvent(sql, tenantId, { dossierId: id, action: "dossier_created", actor: userId, detail: { code, name } });
       return json({ id, code, name }, 201);
     } catch (error) {
+      if (/doc_dossiers_one_per_ref/.test(error?.message || "")) {
+        return errorJson("Giao dịch này đã có hồ sơ", 409, "DOSSIER_EXISTS");
+      }
       if (!/doc_dossiers_tenant_id_code_key|duplicate key/i.test(error?.message || "")) throw error;
     }
   }

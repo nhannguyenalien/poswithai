@@ -94,11 +94,11 @@ export async function storeDocument(sql, env, tenantId, file, meta) {
   try {
     await sql`
       INSERT INTO documents (id, tenant_id, dossier_id, customer_id, title, category, file_name, mime_type,
-        size_bytes, sha256, object_key, source, status, uploaded_by, uploader_name, uploader_contact, link_id)
+        size_bytes, sha256, object_key, source, status, uploaded_by, uploader_name, uploader_contact, link_id, slot_key)
       VALUES (${id}, ${tenantId}, ${meta.dossierId || null}, ${meta.customerId || null},
         ${meta.title || checked.fileName}, ${meta.category || "other"}, ${checked.fileName}, ${checked.mime},
         ${bytes.byteLength}, ${sha256}, ${objectKey}, ${meta.source}, ${meta.status},
-        ${meta.uploadedBy || null}, ${meta.uploaderName || null}, ${meta.uploaderContact || null}, ${meta.linkId || null})
+        ${meta.uploadedBy || null}, ${meta.uploaderName || null}, ${meta.uploaderContact || null}, ${meta.linkId || null}, ${meta.slotKey || null})
     `;
   } catch (error) {
     await s3DeleteObject(storage.cfg, objectKey).catch(() => {});
@@ -161,6 +161,127 @@ export function pageParams(url) {
 
 export function validationError(field, message) {
   return errorJson("Dữ liệu không hợp lệ", 422, "VALIDATION_ERROR", [{ field, message }]);
+}
+
+// ── Checklist giấy tờ theo loại giao dịch ───────────────────────────────────
+const slot = (key, label, required, category) => ({ key, label, required, category });
+export const DEFAULT_TEMPLATES = {
+  order: [
+    slot("invoice", "Hoá đơn bán hàng", true, "invoice"),
+    slot("payment", "Chứng từ thanh toán", false, "receipt"),
+    slot("delivery", "Biên bản giao nhận", false, "other"),
+    slot("id_document", "CCCD / giấy phép kinh doanh", false, "id_document"),
+  ],
+  gold_invoice: [
+    slot("invoice", "Hoá đơn", true, "invoice"),
+    slot("id_document", "CCCD người mua / bán", true, "id_document"),
+    slot("weighing", "Phiếu cân / kiểm định", false, "other"),
+    slot("payment", "Chứng từ thanh toán", false, "receipt"),
+    slot("contract", "Hợp đồng / cam kết", false, "contract"),
+  ],
+  gold_order: [
+    slot("id_document", "CCCD khách hàng", true, "id_document"),
+    slot("contract", "Hợp đồng gia công", true, "contract"),
+    slot("weighing", "Phiếu cân", true, "other"),
+    slot("delivery", "Biên bản giao nhận", true, "other"),
+    slot("invoice", "Hoá đơn", true, "invoice"),
+  ],
+  legacy_invoice: [
+    slot("invoice", "Hoá đơn gốc", true, "invoice"),
+    slot("attachment", "Chứng từ kèm theo", false, "other"),
+  ],
+  contract: [
+    slot("contract", "Hợp đồng", true, "contract"),
+    slot("annex", "Phụ lục", false, "contract"),
+    slot("payment", "Chứng từ thanh toán", false, "receipt"),
+  ],
+  other: [],
+};
+export const OTHER_SLOT = "other";
+
+function slugify(text) {
+  return String(text).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d")
+    .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+}
+
+/** Làm sạch danh sách giấy tờ do người dùng nhập. Trả { slots } hoặc { error }. */
+export function normalizeSlots(input) {
+  if (!Array.isArray(input)) return { error: "Danh sách giấy tờ không hợp lệ" };
+  if (input.length > 12) return { error: "Tối đa 12 loại giấy tờ mỗi mẫu" };
+  const seen = new Set();
+  const slots = [];
+  for (const item of input) {
+    const label = String(item?.label || "").trim().slice(0, 80);
+    if (!label) continue;
+    let key = slugify(item.key || label) || "giay_to";
+    if (key === OTHER_SLOT) key = "other_doc";
+    for (let n = 2; seen.has(key); n++) key = `${key.replace(/_\d+$/, "")}_${n}`;
+    seen.add(key);
+    const category = CATEGORIES.includes(item.category) ? item.category : "other";
+    slots.push({ key, label, required: !!item.required, category });
+  }
+  return { slots };
+}
+
+export async function getTemplate(sql, tenantId, refType) {
+  const rows = await sql`SELECT slots FROM doc_templates WHERE tenant_id = ${tenantId} AND ref_type = ${refType}`;
+  if (rows.length) return typeof rows[0].slots === "string" ? JSON.parse(rows[0].slots) : rows[0].slots;
+  return DEFAULT_TEMPLATES[refType] || [];
+}
+
+/** Tìm giao dịch gốc để lấy khách hàng + nhãn hiển thị. null nếu không thuộc cửa hàng này. */
+export async function resolveRef(sql, tenantId, refType, refId) {
+  let rows;
+  if (refType === "order") {
+    rows = await sql`SELECT order_number AS num, customer_id FROM orders WHERE id = ${refId} AND tenant_id = ${tenantId}`;
+    return rows[0] && { customerId: rows[0].customer_id, label: `Đơn #${rows[0].num}` };
+  }
+  if (refType === "gold_invoice") {
+    rows = await sql`SELECT invoice_number AS num, customer_id FROM gold_invoices WHERE id = ${refId} AND tenant_id = ${tenantId}`;
+    return rows[0] && { customerId: rows[0].customer_id, label: `HĐ vàng #${rows[0].num}` };
+  }
+  if (refType === "gold_order") {
+    rows = await sql`SELECT order_number AS num, customer_id FROM gold_orders WHERE id = ${refId} AND tenant_id = ${tenantId}`;
+    return rows[0] && { customerId: rows[0].customer_id, label: `Gia công #${rows[0].num}` };
+  }
+  if (refType === "legacy_invoice") {
+    rows = await sql`SELECT invoice_number AS num FROM legacy_invoices WHERE id = ${refId} AND tenant_id = ${tenantId}`;
+    return rows[0] && { customerId: null, label: `Chứng từ cũ #${rows[0].num}` };
+  }
+  return null;
+}
+
+/** Đếm lại bộ đếm của hồ sơ sau mọi thay đổi tài liệu. Gọi cho cả hồ sơ cũ lẫn mới khi chuyển tài liệu. */
+export async function refreshDossier(sql, tenantId, dossierId) {
+  if (!dossierId) return;
+  await sql`
+    WITH req AS (
+      SELECT s->>'key' AS k FROM doc_dossiers h, jsonb_array_elements(h.slots) s
+      WHERE h.id = ${dossierId} AND h.tenant_id = ${tenantId} AND COALESCE((s->>'required')::boolean, false)
+    ), d AS (
+      SELECT slot_key, status FROM documents
+      WHERE dossier_id = ${dossierId} AND tenant_id = ${tenantId} AND deleted_at IS NULL
+    )
+    UPDATE doc_dossiers SET
+      required_total = (SELECT COUNT(*) FROM req),
+      required_done = (SELECT COUNT(*) FROM req WHERE k IN (SELECT slot_key FROM d WHERE status = 'approved')),
+      pending_count = (SELECT COUNT(*) FROM d WHERE status = 'pending'),
+      document_count = (SELECT COUNT(*) FROM d),
+      updated_at = now()
+    WHERE id = ${dossierId} AND tenant_id = ${tenantId}
+  `;
+}
+
+/** Trạng thái từng ô giấy tờ: approved > pending > rejected > missing. */
+export function slotProgress(slots, docs) {
+  return slots.map(s => {
+    const mine = docs.filter(d => d.slot_key === s.key);
+    const status = mine.some(d => d.status === "approved") ? "approved"
+      : mine.some(d => d.status === "pending") ? "pending"
+      : mine.some(d => d.status === "rejected") ? "rejected" : "missing";
+    const rejected = mine.filter(d => d.status === "rejected").sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+    return { ...s, status, count: mine.length, reject_note: status === "rejected" ? rejected?.review_note || null : null };
+  });
 }
 
 export { json, errorJson };

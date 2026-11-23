@@ -201,6 +201,7 @@
             </div>` : `<span class="text-muted">Chưa có</span>`}
           </td>
           <td class="text-end">
+            <a class="btn btn-sm btn-ghost-secondary me-1" href="/documents.html?customer_id=${encodeURIComponent(c.id)}&customer_name=${encodeURIComponent(c.name)}">📁 Tài liệu</a>
             <button class="btn btn-sm btn-ghost-secondary me-1" onclick='openHistory("${c.id}", "${c.name}")'>Lịch sử</button>
             <button class="btn btn-sm btn-ghost-secondary" onclick='openEditModal(${JSON.stringify(c)})'>Sửa</button>
           </td>

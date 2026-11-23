@@ -5,7 +5,7 @@ import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { sha256Hex } from "../../_auth.js";
 import {
   ALLOWED_EXTENSIONS, CATEGORIES, MAX_FILE_BYTES, documentStorage, storageNotConfigured,
-  storeDocument, logEvent, validationError,
+  storeDocument, logEvent, refreshDossier, slotProgress, validationError,
 } from "../../_documents.js";
 
 const MAX_FILES_PER_REQUEST = 10;
@@ -51,10 +51,21 @@ function withHeaders(response) {
 
 async function linkInfo(sql, link) {
   const submissions = await sql`
-    SELECT file_name, status, review_note, created_at FROM documents
+    SELECT file_name, status, review_note, slot_key, created_at FROM documents
     WHERE tenant_id = ${link.tenant_id} AND link_id = ${link.id} AND deleted_at IS NULL
     ORDER BY created_at DESC LIMIT 100
   `;
+  // Danh sách giấy tờ cần gửi + trạng thái từng ô (chỉ trạng thái, không lộ tên file người khác đã gửi).
+  let slots = [];
+  if (link.dossier_id) {
+    const [dossier, docs] = await Promise.all([
+      sql`SELECT slots FROM doc_dossiers WHERE id = ${link.dossier_id} AND tenant_id = ${link.tenant_id}`,
+      sql`SELECT slot_key, status, review_note, created_at FROM documents
+          WHERE tenant_id = ${link.tenant_id} AND dossier_id = ${link.dossier_id} AND deleted_at IS NULL`,
+    ]);
+    const defs = dossier.length ? (typeof dossier[0].slots === "string" ? JSON.parse(dossier[0].slots) : dossier[0].slots) : [];
+    slots = slotProgress(defs, docs).map(({ key, label, required, status, reject_note }) => ({ key, label, required, status, reject_note }));
+  }
   sql`UPDATE doc_request_links SET last_used_at = now() WHERE id = ${link.id}`.catch(() => {});
   return json({
     business_name: link.business_name,
@@ -67,6 +78,7 @@ async function linkInfo(sql, link) {
     max_files_per_request: MAX_FILES_PER_REQUEST,
     allowed_extensions: ALLOWED_EXTENSIONS,
     categories: CATEGORIES,
+    slots,
     submissions,
   });
 }
@@ -81,7 +93,17 @@ async function receiveFiles({ request, env }, sql, link) {
   const name = String(form.get("uploader_name") || "").trim().slice(0, 100);
   if (name.length < 2) return validationError("uploader_name", "Vui lòng nhập họ tên hoặc tên đơn vị gửi");
   const contact = String(form.get("uploader_contact") || "").trim().slice(0, 100) || null;
-  const category = CATEGORIES.includes(String(form.get("category"))) ? String(form.get("category")) : "other";
+  let category = CATEGORIES.includes(String(form.get("category"))) ? String(form.get("category")) : "other";
+  const slotKey = String(form.get("slot_key") || "") || null;
+  if (slotKey) {
+    const dossier = link.dossier_id
+      ? await sql`SELECT slots FROM doc_dossiers WHERE id = ${link.dossier_id} AND tenant_id = ${link.tenant_id}`
+      : [];
+    const defs = dossier.length ? (typeof dossier[0].slots === "string" ? JSON.parse(dossier[0].slots) : dossier[0].slots) : [];
+    const slot = defs.find(s => s.key === slotKey);
+    if (!slot) return validationError("slot_key", "Loại giấy tờ không hợp lệ");
+    category = slot.category;
+  }
 
   // Giữ chỗ nguyên tử TRƯỚC khi tải: nhiều request song song cũng không vượt max_files.
   const reserved = await sql`
@@ -99,7 +121,7 @@ async function receiveFiles({ request, env }, sql, link) {
     let outcome;
     try {
       outcome = await storeDocument(sql, env, link.tenant_id, file, {
-        dossierId: link.dossier_id, customerId: link.customer_id, category, source: "portal", status: "pending",
+        dossierId: link.dossier_id, customerId: link.customer_id, category, slotKey, source: "portal", status: "pending",
         uploaderName: name, uploaderContact: contact, linkId: link.id,
       });
     } catch (error) {
@@ -117,6 +139,7 @@ async function receiveFiles({ request, env }, sql, link) {
       actor: `portal:${name}`, detail: { file_name: outcome.fileName, contact },
     });
   }
+  await refreshDossier(sql, link.tenant_id, link.dossier_id);
   if (rejected.length) {
     // Trả lại chỗ cho các file không lưu được để khách gửi lại.
     await sql`UPDATE doc_request_links SET upload_count = GREATEST(0, upload_count - ${rejected.length}) WHERE id = ${link.id}`;

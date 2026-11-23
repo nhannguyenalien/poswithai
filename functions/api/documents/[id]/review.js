@@ -1,6 +1,6 @@
 import { getDb, json, errorJson, handleOptions } from "../../../_db.js";
 import { requireAuth, requirePermission } from "../../../_auth.js";
-import { logEvent, validationError } from "../../../_documents.js";
+import { logEvent, refreshDossier, validationError } from "../../../_documents.js";
 
 // Kiểm duyệt tài liệu khách gửi qua link: duyệt hoặc từ chối (kèm lý do cho khách gửi lại).
 export async function onRequest(context) {
@@ -39,6 +39,7 @@ export async function onRequest(context) {
   } else if (link && before[0].status === "rejected" && status !== "rejected") {
     await sql`UPDATE doc_request_links SET upload_count = upload_count + 1 WHERE id = ${link} AND tenant_id = ${auth.tenantId}`;
   }
+  await refreshDossier(sql, auth.tenantId, rows[0].dossier_id);
   await logEvent(sql, auth.tenantId, { documentId: rows[0].id, dossierId: rows[0].dossier_id, action: status, actor: auth.userId, detail: note ? { note } : null });
   return json({ id: rows[0].id, status });
 }

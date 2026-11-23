@@ -85,6 +85,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
+<script src="/js/dossier-link.js"></script>
 <script type="module">
   import { requireLogin } from "/js/auth.js";
   import { initSidebar } from "/js/sidebar.js";
@@ -124,9 +125,11 @@
           <td>${statusBadge(inv.status)}</td>
           <td>
             <a href="/gold-invoice.html?id=${inv.id}" class="btn btn-sm btn-ghost-primary me-1">Xem/In</a>
+            <button class="btn btn-sm btn-ghost-secondary" data-dossier-ref="gold_invoice:${inv.id}" onclick="openDossierFor('gold_invoice','${inv.id}',this)">📁 Hồ sơ</button>
           </td>
         </tr>`).join("")
         : `<tr><td colspan="10" class="text-center text-muted py-4">Chưa có hoá đơn nào</td></tr>`;
+      window.decorateDossierButtons?.();
     } catch (err) {
       tbody.innerHTML = `<tr><td colspan="10" class="text-danger">${err.message}</td></tr>`;
     }

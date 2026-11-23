@@ -106,6 +106,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
+<script src="/js/dossier-link.js"></script>
 <script type="module">
   import { requireLogin } from "/js/auth.js";
   import { initSidebar } from "/js/sidebar.js";
@@ -215,10 +216,12 @@
             ${o.status === "pending" ? `<button class="btn btn-sm btn-outline-success me-1" onclick="markDone('${o.id}')">✅ Đã xong</button>` : ""}
             ${o.status === "ready" ? `<button class="btn btn-sm btn-outline-primary me-1" onclick="confirmDelivered('${o.id}')">✔️ Xác nhận</button>` : ""}
             <a href="/gold-order.html?id=${o.id}" class="btn btn-sm btn-ghost-primary">Xem/In</a>
+            <button class="btn btn-sm btn-ghost-secondary" data-dossier-ref="gold_order:${o.id}" onclick="openDossierFor('gold_order','${o.id}',this)">📁 Hồ sơ</button>
             ${["pending", "ready"].includes(o.status) ? `<button class="btn btn-sm btn-ghost-danger" onclick="deleteOrder('${o.id}', '${o.order_number}')">🗑️ Xoá</button>` : ""}
           </td>
         </tr>`).join("")
         : `<tr><td colspan="10" class="text-center text-muted py-4">Chưa có phiếu gia công nào</td></tr>`;
+      window.decorateDossierButtons?.();
     } catch (err) {
       tbody.innerHTML = `<tr><td colspan="10" class="text-danger">${err.message}</td></tr>`;
     }

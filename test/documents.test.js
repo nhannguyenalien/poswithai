@@ -62,3 +62,40 @@ test("storage readiness requires all credentials and supports fallback S3_* vars
   assert.equal(documentStorage({ DOCUMENTS_BUCKET: "b" }).ready, false);
   assert.equal(documentStorage({ DOCUMENTS_BUCKET: "b", S3_REGION: "r", S3_ACCESS_KEY_ID: "k", S3_SECRET_ACCESS_KEY: "s" }).ready, true);
 });
+
+import { normalizeSlots, slotProgress, DEFAULT_TEMPLATES, REF_TYPES } from "../functions/_documents.js";
+
+test("every transaction type has a default checklist with unique keys", () => {
+  for (const type of REF_TYPES) {
+    const slots = DEFAULT_TEMPLATES[type];
+    assert.ok(Array.isArray(slots), type);
+    assert.equal(new Set(slots.map(s => s.key)).size, slots.length, type);
+  }
+  assert.equal(DEFAULT_TEMPLATES.gold_order.filter(s => s.required).length, 5);
+});
+
+test("custom template lines become unique, Vietnamese-safe keys", () => {
+  const { slots } = normalizeSlots([{ label: "Phiếu cân", required: true }, { label: "Phiếu cân" }, { label: "  " }, { label: "Đơn đặt hàng" }, { label: "other" }]);
+  assert.deepEqual(slots.map(s => s.key), ["phieu_can", "phieu_can_2", "don_dat_hang", "other_doc"]);
+  assert.equal(slots[0].required, true);
+  assert.ok(normalizeSlots("x").error);
+  assert.ok(normalizeSlots(Array.from({ length: 13 }, (_, i) => ({ label: `g${i}` }))).error);
+});
+
+test("slot progress prefers approved, then pending, then rejected with the latest note", () => {
+  const slots = [{ key: "a", label: "A", required: true }, { key: "b", label: "B" }, { key: "c", label: "C" }, { key: "d", label: "D" }];
+  const docs = [
+    { slot_key: "a", status: "rejected", review_note: "mờ", created_at: "2026-01-01" },
+    { slot_key: "a", status: "approved", created_at: "2026-01-02" },
+    { slot_key: "b", status: "pending", created_at: "2026-01-02" },
+    { slot_key: "c", status: "rejected", review_note: "cũ", created_at: "2026-01-01" },
+    { slot_key: "c", status: "rejected", review_note: "mới", created_at: "2026-01-03" },
+  ];
+  const result = Object.fromEntries(slotProgress(slots, docs).map(s => [s.key, s]));
+  assert.equal(result.a.status, "approved");
+  assert.equal(result.a.reject_note, null);
+  assert.equal(result.b.status, "pending");
+  assert.equal(result.c.status, "rejected");
+  assert.equal(result.c.reject_note, "mới");
+  assert.equal(result.d.status, "missing");
+});

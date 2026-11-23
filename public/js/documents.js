@@ -103,6 +103,22 @@ async function loadDossierOptions(select, current) {
   select.value = current?.id || "";
 }
 
+/** Ô "Giấy tờ" trong hộp thoại: chỉ hiện khi đã chọn hồ sơ có danh sách giấy tờ. */
+async function fillSlotSelect(select, wrap, dossierId, current = "") {
+  select.replaceChildren(h("option", { value: "" }, "— Bổ sung (ngoài danh sách) —"));
+  wrap.hidden = true;
+  if (!dossierId) return;
+  try {
+    const data = await api.get(`/api/dossiers/${encodeURIComponent(dossierId)}`);
+    if (!data.slots.length) return;
+    for (const slot of data.slots) select.append(h("option", { value: slot.key }, `${slot.label}${slot.required ? " *" : ""}`));
+    select.value = data.slots.some(x => x.key === current) ? current : "";
+    wrap.hidden = false;
+  } catch (error) { fail(error); }
+}
+$("u-dossier").addEventListener("change", () => fillSlotSelect($("u-slot"), $("u-slot-wrap"), $("u-dossier").value));
+$("e-dossier").addEventListener("change", () => fillSlotSelect($("e-slot"), $("e-slot-wrap"), $("e-dossier").value));
+
 // ── Xem / tải tài liệu (file private → lấy bằng token, không có URL công khai) ───
 async function fetchFile(doc, inline) {
   const res = await fetch(`/api/documents/${encodeURIComponent(doc.id)}/file${inline ? "?inline=1" : ""}`, { headers: getAuthHeaders() });
@@ -179,7 +195,7 @@ function docRow(doc, { onChange, reviewMode = false }) {
     td(h("div", { class: "fw-medium" }, doc.title || doc.file_name), h("div", { class: "text-secondary small" }, doc.file_name), source),
     td(doc.customer_name || "—"),
     td(doc.dossier_code ? h("span", {}, `${doc.dossier_code}`) : "—"),
-    td(CATEGORY_LABELS[doc.category] || doc.category),
+    td(state.slotLabels[doc.slot_key] || CATEGORY_LABELS[doc.category] || doc.category),
     td(formatSize(Number(doc.size_bytes))),
     td(badge(STATUS_LABELS[doc.status] || doc.status, STATUS_COLORS[doc.status] || "secondary"), note),
     td(fmtDate(doc.created_at)),
@@ -221,6 +237,7 @@ async function openEditDoc(doc, onChange) {
   $("e-msg").textContent = "";
   setCustomerInput($("e-customer"), doc.customer_id, doc.customer_name);
   await loadDossierOptions($("e-dossier"), doc.dossier_id ? { id: doc.dossier_id, code: doc.dossier_code, name: doc.dossier_name || "" } : null);
+  await fillSlotSelect($("e-slot"), $("e-slot-wrap"), doc.dossier_id, doc.slot_key || "");
   $("dlg-doc").showModal();
 }
 $("form-doc").addEventListener("submit", async event => {
@@ -230,6 +247,7 @@ $("form-doc").addEventListener("submit", async event => {
   try {
     await api.put(`/api/documents/${encodeURIComponent(editTarget.doc.id)}`, {
       title: $("e-title").value, category: $("e-category").value, dossier_id: $("e-dossier").value || null, customer_id: cust || null,
+      slot_key: $("e-slot-wrap").hidden ? null : ($("e-slot").value || null),
     });
     $("dlg-doc").close(); say("Đã lưu", "success"); await editTarget.onChange();
   } catch (error) { $("e-msg").textContent = error.message; }
@@ -237,12 +255,13 @@ $("form-doc").addEventListener("submit", async event => {
 
 // ── Tải lên ──────────────────────────────────────────────────────────────────
 let uploadContext = { dossier: null, onDone: () => loadDocuments() };
-async function openUpload(dossier = null, onDone = () => loadDocuments()) {
+async function openUpload(dossier = null, onDone = () => loadDocuments(), slotKey = "") {
   uploadContext = { dossier, onDone };
   $("form-upload").reset();
   $("u-msg").textContent = "";
   setCustomerInput($("u-customer"), dossier?.customer_id, dossier?.customer_name);
   await loadDossierOptions($("u-dossier"), dossier ? { id: dossier.id, code: dossier.code, name: dossier.name } : null);
+  await fillSlotSelect($("u-slot"), $("u-slot-wrap"), dossier?.id, slotKey);
   $("dlg-upload").showModal();
 }
 $("form-upload").addEventListener("submit", async event => {
@@ -255,6 +274,7 @@ $("form-upload").addEventListener("submit", async event => {
   form.set("title", $("u-title").value);
   if ($("u-dossier").value) form.set("dossier_id", $("u-dossier").value);
   if (cust) form.set("customer_id", cust);
+  if (!$("u-slot-wrap").hidden && $("u-slot").value) form.set("slot_key", $("u-slot").value);
   $("u-submit").disabled = true; $("u-msg").textContent = "Đang tải lên…";
   try {
     const result = await api.upload("/api/documents", form);
@@ -268,7 +288,7 @@ $("form-upload").addEventListener("submit", async event => {
 $("btn-upload").onclick = () => openUpload();
 
 // ── Danh sách tài liệu ───────────────────────────────────────────────────────
-const state = { tab: "documents", docPage: 1, dossierPage: 1, dossierId: null, seq: 0 };
+const state = { tab: "dossiers", docPage: 1, dossierPage: 1, dossierId: null, seq: 0, view: "", slotLabels: {} };
 
 async function loadDocuments() {
   const seq = ++state.seq;
@@ -293,23 +313,39 @@ $("doc-prev").onclick = () => { state.docPage--; loadDocuments(); };
 $("doc-next").onclick = () => { state.docPage++; loadDocuments(); };
 
 // ── Danh sách hồ sơ ──────────────────────────────────────────────────────────
+function progressCell(d) {
+  if (!d.required_total) return h("span", { class: "text-secondary" }, `${d.document_count} file`);
+  const pct = Math.round((d.required_done / d.required_total) * 100);
+  const color = d.required_done >= d.required_total ? "success" : "warning";
+  return h("div", {},
+    h("div", { class: "small mb-1" }, `${d.required_done}/${d.required_total} bắt buộc`, d.pending_count ? h("span", { class: "badge bg-orange text-white ms-2" }, `${d.pending_count} chờ duyệt`) : null),
+    h("div", { class: "progress progress-sm" }, h("div", { class: `progress-bar bg-${color}`, style: `width:${pct}%` })));
+}
 async function loadDossiers() {
-  const params = new URLSearchParams({ page: state.dossierPage, q: $("d-q").value, status: $("d-status").value });
+  const params = new URLSearchParams({ page: state.dossierPage, q: $("d-q").value, view: state.view });
   const cust = customerId($("d-customer"));
   if (cust) params.set("customer_id", cust);
   try {
     const data = await api.get(`/api/dossiers?${params}`);
     $("dossier-rows").replaceChildren(...(data.items.length ? data.items.map(d => h("tr", { style: "cursor:pointer", onclick: () => openDossier(d.id) },
-      td(h("span", { class: "fw-medium" }, d.code)), td(d.name), td(d.customer_name || "—"),
-      td(d.ref_type ? `${REF_TYPE_LABELS[d.ref_type] || d.ref_type}${d.ref_id ? ` • ${d.ref_id}` : ""}` : "—"),
-      td(`${d.document_count}`, d.pending_count ? h("span", { class: "badge bg-orange text-white ms-2" }, `${d.pending_count} chờ duyệt`) : null),
-      td(badge(d.status === "open" ? "Đang mở" : "Đã đóng", STATUS_COLORS[d.status])),
-    )) : [h("tr", {}, h("td", { colspan: 6, class: "text-center text-secondary py-4" }, "Chưa có hồ sơ"))]));
+      td(h("div", { class: "fw-medium" }, d.ref_label || d.name), h("div", { class: "text-secondary small" }, d.code)),
+      td(d.customer_name || "—"),
+      td(d.ref_type ? (REF_TYPE_LABELS[d.ref_type] || d.ref_type) : "Hồ sơ riêng"),
+      td(progressCell(d)),
+      td(d.status === "closed" ? badge("Đã đóng", "secondary") : d.required_total && d.required_done >= d.required_total ? badge("Đủ giấy tờ", "green") : d.required_total ? badge("Còn thiếu", "orange") : badge("Đang mở", "blue")),
+    )) : [h("tr", {}, h("td", { colspan: 5, class: "text-center text-secondary py-4" }, state.view || $("d-q").value ? "Không có hồ sơ phù hợp" : "Chưa có hồ sơ. Mở “📁 Hồ sơ” từ đơn hàng để bắt đầu."))]));
     $("dossier-page").textContent = `Trang ${data.page} • ${data.total} hồ sơ`;
     $("dossier-prev").disabled = data.page <= 1;
     $("dossier-next").disabled = data.page * data.limit >= data.total;
   } catch (error) { fail(error); }
 }
+$("dossier-views").addEventListener("click", event => {
+  const btn = event.target.closest("[data-view]");
+  if (!btn) return;
+  state.view = btn.dataset.view; state.dossierPage = 1;
+  for (const b of $("dossier-views").querySelectorAll("[data-view]")) b.classList.toggle("active", b === btn);
+  loadDossiers();
+});
 $("dossier-filters").onsubmit = event => { event.preventDefault(); state.dossierPage = 1; loadDossiers(); };
 $("dossier-prev").onclick = () => { state.dossierPage--; loadDossiers(); };
 $("dossier-next").onclick = () => { state.dossierPage++; loadDossiers(); };
@@ -321,7 +357,7 @@ function openDossierForm(dossier = null) {
   $("ds-title").textContent = dossier ? "Sửa hồ sơ" : "Tạo hồ sơ";
   $("ds-name").value = dossier?.name || "";
   $("ds-ref-type").value = dossier?.ref_type || "";
-  $("ds-ref-id").value = dossier?.ref_id || "";
+  $("ds-ref-type").disabled = !!dossier;
   $("ds-desc").value = dossier?.description || "";
   $("ds-msg").textContent = "";
   setCustomerInput($("ds-customer"), dossier?.customer_id, dossier?.customer_name);
@@ -332,7 +368,8 @@ $("form-dossier").addEventListener("submit", async event => {
   event.preventDefault();
   const cust = customerOrError($("ds-customer"), $("ds-msg"));
   if (cust === undefined) return;
-  const payload = { name: $("ds-name").value, customer_id: cust || null, ref_type: $("ds-ref-type").value || null, ref_id: $("ds-ref-id").value, description: $("ds-desc").value };
+  const payload = { name: $("ds-name").value, customer_id: cust || null, description: $("ds-desc").value };
+  if (!dossierEditing) payload.ref_type = $("ds-ref-type").value || null;
   try {
     if (dossierEditing) {
       await api.put(`/api/dossiers/${encodeURIComponent(dossierEditing.id)}`, payload);
@@ -367,6 +404,8 @@ async function openDossier(id) {
       try { await api.put(`/api/dossiers/${encodeURIComponent(id)}`, { status: d.status === "open" ? "closed" : "open" }); await openDossier(id); } catch (e) { fail(e); }
     };
     const refresh = () => openDossier(id);
+    state.slotLabels = Object.fromEntries(data.slots.map(x => [x.key, x.label]));
+    renderSlots(data.slots, d, refresh);
     $("dd-upload").onclick = () => openUpload(d, refresh);
     $("dd-link").onclick = () => openLinkForm(d, refresh);
     const docs = data.documents.map(x => ({ ...x, customer_name: d.customer_name, dossier_code: d.code, dossier_name: d.name, customer_id: d.customer_id, dossier_id: d.id }));
@@ -376,6 +415,25 @@ async function openDossier(id) {
       h("div", {}, ACTION_LABELS[e.action] || e.action, e.detail?.file_name ? ` — ${e.detail.file_name}` : "", e.detail?.note ? ` — ${e.detail.note}` : ""),
       h("div", { class: "text-secondary small" }, `${fmtDate(e.created_at)} • ${actorLabel(e.actor)}`))));
   } catch (error) { fail(error); }
+}
+const SLOT_UI = {
+  approved: ["✓ Đã duyệt", "green"], pending: ["⏳ Chờ duyệt", "orange"], rejected: ["✗ Bị từ chối", "red"], missing: ["○ Còn thiếu", "secondary"],
+};
+function renderSlots(slots, dossier, refresh) {
+  const required = slots.filter(x => x.required);
+  const done = required.filter(x => x.status === "approved").length;
+  $("dd-progress").textContent = required.length ? `${done}/${required.length} giấy tờ bắt buộc đã duyệt` : "";
+  $("dd-slots").parentElement.parentElement.hidden = !slots.length;
+  $("dd-slots").replaceChildren(...slots.map(slot => {
+    const [text, color] = SLOT_UI[slot.status];
+    return h("div", { class: "col-md-6 col-xl-4" }, h("div", { class: `card card-sm border-${slot.status === "missing" && slot.required ? "warning" : color === "secondary" ? "light" : color}` }, h("div", { class: "card-body" },
+      h("div", { class: "d-flex justify-content-between gap-2" },
+        h("div", { class: "fw-medium" }, slot.label, slot.required ? h("span", { class: "text-danger ms-1", title: "Bắt buộc" }, "*") : null),
+        h("span", { class: `badge bg-${color}-lt align-self-start text-nowrap` }, text)),
+      slot.reject_note ? h("div", { class: "text-danger small mt-1" }, `Lý do: ${slot.reject_note}`) : null,
+      h("div", { class: "mt-2" }, h("button", { class: `btn btn-sm ${slot.status === "approved" || slot.status === "pending" ? "" : "btn-primary"}`, onclick: () => openUpload(dossier, refresh, slot.key) },
+        slot.count ? "Thêm file" : "Tải lên")))));
+  }));
 }
 function linkRow(link, refresh) {
   const expired = new Date(link.expires_at) <= new Date();
@@ -433,4 +491,51 @@ function setTab(tab) {
 $("tabs").addEventListener("click", event => { const link = event.target.closest("[data-tab]"); if (link) { event.preventDefault(); setTab(link.dataset.tab); } });
 $("dossier-back").onclick = () => setTab("dossiers");
 
-setTab("documents");
+// ── Mẫu giấy tờ ──────────────────────────────────────────────────────────────
+let templates = {};
+const TEMPLATE_TYPES = ["order", "gold_invoice", "gold_order", "legacy_invoice", "contract"];
+function showTemplate() {
+  const type = $("t-type").value;
+  $("t-lines").value = (templates[type]?.slots || []).map(x => `${x.required ? "* " : ""}${x.label}`).join("\n");
+  $("t-msg").textContent = templates[type]?.customized ? "Đang dùng mẫu riêng của cửa hàng." : "Đang dùng mẫu mặc định.";
+  $("t-msg").className = "text-secondary";
+}
+$("btn-templates").onclick = async () => {
+  try {
+    templates = (await api.get("/api/doc-templates")).templates;
+    $("t-type").replaceChildren(...TEMPLATE_TYPES.map(t => h("option", { value: t }, REF_TYPE_LABELS[t])));
+    showTemplate();
+    $("dlg-templates").showModal();
+  } catch (error) { fail(error); }
+};
+$("t-type").addEventListener("change", showTemplate);
+$("form-templates").addEventListener("submit", async event => {
+  event.preventDefault();
+  const type = $("t-type").value;
+  const old = new Map((templates[type]?.slots || []).map(x => [x.label, x]));
+  const slots = $("t-lines").value.split("\n").map(line => line.trim()).filter(Boolean).map(line => {
+    const required = line.startsWith("*");
+    const label = line.replace(/^\*\s*/, "");
+    return { label, required, key: old.get(label)?.key, category: old.get(label)?.category };
+  });
+  try {
+    const saved = await api.put("/api/doc-templates", { ref_type: type, slots });
+    templates[type] = { slots: saved.slots, customized: true };
+    showTemplate(); $("t-msg").textContent = "Đã lưu mẫu."; $("t-msg").className = "text-success";
+  } catch (error) { $("t-msg").textContent = error.message; $("t-msg").className = "text-danger"; }
+});
+$("t-reset").onclick = async () => {
+  try {
+    const saved = await api.put("/api/doc-templates", { ref_type: $("t-type").value, reset: true });
+    templates[$("t-type").value] = { slots: saved.slots, customized: false };
+    showTemplate();
+  } catch (error) { fail(error); }
+};
+
+// ── Khởi động: hỗ trợ mở thẳng hồ sơ / lọc theo khách từ trang khác ───────────
+const query = new URLSearchParams(location.search);
+if (query.get("customer_id") && query.get("customer_name")) {
+  setCustomerInput($("d-customer"), query.get("customer_id"), query.get("customer_name"));
+}
+if (query.get("dossier")) { setTab("dossiers"); openDossier(query.get("dossier")); }
+else setTab("dossiers");

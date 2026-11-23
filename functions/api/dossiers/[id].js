@@ -1,6 +1,6 @@
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { requireAuth, requirePermission } from "../../_auth.js";
-import { REF_TYPES, logEvent, validationError } from "../../_documents.js";
+import { REF_TYPES, logEvent, slotProgress, validationError } from "../../_documents.js";
 
 export async function onRequest(context) {
   const preflight = handleOptions(context.request);
@@ -25,8 +25,8 @@ export async function onRequest(context) {
   if (method === "GET") {
     const [documents, links, events] = await Promise.all([
       sql`
-        SELECT id, title, category, file_name, mime_type, size_bytes, source, status, review_note,
-               uploader_name, created_at, reviewed_at
+        SELECT id, title, category, slot_key, file_name, mime_type, size_bytes, source, status, review_note,
+               uploader_name, uploader_contact, created_at, reviewed_at
         FROM documents WHERE tenant_id = ${tenantId} AND dossier_id = ${id} AND deleted_at IS NULL
         ORDER BY created_at DESC
       `,
@@ -40,7 +40,8 @@ export async function onRequest(context) {
         WHERE tenant_id = ${tenantId} AND dossier_id = ${id} ORDER BY created_at DESC LIMIT 100
       `,
     ]);
-    return json({ dossier, documents, links, events });
+    const slots = typeof dossier.slots === "string" ? JSON.parse(dossier.slots) : (dossier.slots || []);
+    return json({ dossier: { ...dossier, slots: undefined }, slots: slotProgress(slots, documents), documents, links, events });
   }
 
   if (method === "PUT") {

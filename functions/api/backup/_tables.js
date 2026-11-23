@@ -46,6 +46,7 @@ export const BACKUP_TABLES = [
   { name: "gold_invoice_items",        parentTable: "gold_invoices", parentKey: "invoice_id", pk: "id" },
   { name: "gold_invoice_returns",      parentTable: "gold_invoices", parentKey: "invoice_id", pk: "id" },
   // Kho văn bản: chỉ metadata (file nằm ở bucket riêng, cần sao lưu bucket song song).
+  { name: "doc_templates", tenantFilter: true, pk: "id" },
   { name: "doc_dossiers", tenantFilter: true, pk: "id" },
   { name: "documents", tenantFilter: true, pk: "id" },
   { name: "doc_request_links", tenantFilter: true, pk: "id" },

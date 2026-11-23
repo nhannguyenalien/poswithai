@@ -1,6 +1,6 @@
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { requireAuth, requirePermission } from "../../_auth.js";
-import { CATEGORIES, logEvent, validationError } from "../../_documents.js";
+import { CATEGORIES, logEvent, refreshDossier, validationError } from "../../_documents.js";
 
 export async function onRequest(context) {
   const preflight = handleOptions(context.request);
@@ -50,19 +50,29 @@ export async function onRequest(context) {
       const c = await sql`SELECT id FROM customers WHERE id = ${customerId} AND tenant_id = ${auth.tenantId}`;
       if (!c.length) return errorJson("Không tìm thấy khách hàng", 404, "CUSTOMER_NOT_FOUND");
     }
+    // Đổi hồ sơ thì ô giấy tờ cũ không còn nghĩa: phải chọn lại ô theo danh sách của hồ sơ mới.
+    let slotKey = body.slot_key === undefined ? (dossierId === doc.dossier_id ? doc.slot_key : null) : (body.slot_key || null);
+    if (slotKey) {
+      const d = await sql`SELECT slots FROM doc_dossiers WHERE id = ${dossierId} AND tenant_id = ${auth.tenantId}`;
+      const slots = d.length ? (typeof d[0].slots === "string" ? JSON.parse(d[0].slots) : d[0].slots) : [];
+      if (!slots.some(s => s.key === slotKey)) return validationError("slot_key", "Loại giấy tờ không thuộc hồ sơ này");
+    }
     await sql`
-      UPDATE documents SET title = ${title}, category = ${category}, dossier_id = ${dossierId},
+      UPDATE documents SET title = ${title}, category = ${category}, dossier_id = ${dossierId}, slot_key = ${slotKey},
         customer_id = ${customerId}, updated_at = now()
       WHERE id = ${id} AND tenant_id = ${auth.tenantId}
     `;
+    await refreshDossier(sql, auth.tenantId, dossierId);
+    if (doc.dossier_id && doc.dossier_id !== dossierId) await refreshDossier(sql, auth.tenantId, doc.dossier_id);
     await logEvent(sql, auth.tenantId, { documentId: id, dossierId, action: "updated", actor: auth.userId,
       detail: { title, category, dossier_id: dossierId, customer_id: customerId } });
-    return json({ id, title, category, dossier_id: dossierId, customer_id: customerId });
+    return json({ id, title, category, slot_key: slotKey, dossier_id: dossierId, customer_id: customerId });
   }
 
   if (method === "DELETE") {
     // Xoá mềm: file vẫn nằm trong storage để đối soát; chỉ ẩn khỏi danh sách.
     await sql`UPDATE documents SET deleted_at = now(), updated_at = now() WHERE id = ${id} AND tenant_id = ${auth.tenantId}`;
+    await refreshDossier(sql, auth.tenantId, doc.dossier_id);
     await logEvent(sql, auth.tenantId, { documentId: id, dossierId: doc.dossier_id, action: "deleted", actor: auth.userId, detail: { file_name: doc.file_name } });
     return json({ id, deleted: true });
   }

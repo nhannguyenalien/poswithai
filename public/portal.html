@@ -28,11 +28,16 @@
     <h1 class="h2 mb-2" id="p-title"></h1>
     <p class="pre-line" id="p-instructions"></p>
 
+    <div class="card mb-3"><div class="card-body"><div class="row g-2">
+      <div class="col-md-6"><label class="form-label" for="p-name">Họ tên / tên đơn vị gửi *</label><input id="p-name" class="form-control" required minlength="2" maxlength="100" autocomplete="name"/></div>
+      <div class="col-md-6"><label class="form-label" for="p-contact">Số điện thoại hoặc email</label><input id="p-contact" class="form-control" maxlength="100" autocomplete="email"/></div>
+    </div></div></div>
+
+    <div id="slots-card" hidden class="card mb-3"><div class="card-header"><h3 class="card-title">Giấy tờ cần gửi</h3><div class="card-options small text-secondary" id="slots-progress"></div></div>
+      <div class="list-group list-group-flush" id="slots"></div></div>
+
     <form id="form" class="card mb-4"><div class="card-body">
-      <div class="row g-2 mb-3">
-        <div class="col-md-6"><label class="form-label" for="p-name">Họ tên / tên đơn vị gửi *</label><input id="p-name" class="form-control" required minlength="2" maxlength="100" autocomplete="name"/></div>
-        <div class="col-md-6"><label class="form-label" for="p-contact">Số điện thoại hoặc email</label><input id="p-contact" class="form-control" maxlength="100" autocomplete="email"/></div>
-      </div>
+      <h3 class="card-title" id="form-title" hidden>Gửi thêm giấy tờ khác</h3>
       <div class="mb-3"><label class="form-label" for="p-category">Loại tài liệu</label><select id="p-category" class="form-select"></select></div>
       <label class="drop d-block" id="drop" for="p-files">
         <div class="fw-medium">Kéo thả file vào đây hoặc bấm để chọn</div>

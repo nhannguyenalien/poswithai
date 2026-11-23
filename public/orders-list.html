@@ -168,6 +168,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
+<script src="/js/dossier-link.js"></script>
 <script type="module">
 import { requireLogin } from "/js/auth.js";
 import { initSidebar } from "/js/sidebar.js";
@@ -232,9 +233,11 @@ window.loadOrders = async function() {
           <td class="text-end debt-cell ${moneyNet !== 0 ? "text-danger" : "text-muted"}">${moneyNet !== 0 ? fmtVND(moneyNet) : "—"}</td>
           <td class="text-end debt-cell ${Math.abs(goldDebt) > 0.0005 ? "text-danger" : "text-muted"}">${Math.abs(goldDebt) > 0.0005 ? fmtGold(goldDebt) : "—"}</td>
           <td>${statusBadge(o.status)}</td>
-          <td class="text-end"><button class="btn btn-sm btn-ghost-secondary" onclick="openDetail('${o.id}')">Xem</button></td>
+          <td class="text-end text-nowrap"><button class="btn btn-sm btn-ghost-secondary" onclick="openDetail('${o.id}')">Xem</button>
+            <button class="btn btn-sm btn-ghost-secondary" data-dossier-ref="order:${o.id}" onclick="openDossierFor('order','${o.id}',this)">📁 Hồ sơ</button></td>
         </tr>`;
     }).join("") : `<tr><td colspan="10" class="text-muted text-center py-4">Không tìm thấy đơn hàng nào</td></tr>`;
+    window.decorateDossierButtons?.();
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="10" class="text-danger text-center py-4">${err.message}</td></tr>`;
   }
