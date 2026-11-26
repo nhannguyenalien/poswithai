@@ -3,6 +3,7 @@
 // Mọi file vào "Hộp thư khách gửi" ở trạng thái chờ duyệt.
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { checkPass, tokenInfo } from "../../_captcha.js";
+import { turnstileConfig, verifyTurnstile } from "../../_turnstile.js";
 import { findShop, shopUnavailable, withNoStore, clientBucket, countHit, windowStart } from "../../_public-shop.js";
 import {
   ALLOWED_EXTENSIONS, CATEGORIES, MAX_FILE_BYTES, documentStorage, storageNotConfigured, storeDocument,
@@ -13,6 +14,8 @@ const MAX_FILES = 10;
 const MAX_TOTAL_BYTES = 60 * 1024 * 1024;
 const PER_IP_PER_HOUR = 20;          // khách dùng chung wifi cửa hàng nên không đặt quá thấp
 const PER_SHOP_PER_DAY = 300;        // trần chi phí lưu trữ nếu link bị phát tán
+// Khi đã bật Turnstile, đường dự phòng (bấm hình) bị siết chặt: nếu không bot sẽ chọn đường dễ hơn.
+const FALLBACK_PER_IP_PER_HOUR = 5;
 
 export async function onRequest(context) {
   const preflight = handleOptions(context.request);
@@ -27,6 +30,7 @@ export async function onRequest(context) {
       business_name: shop.business_name, title: shop.title || "Gửi tài liệu cho cửa hàng", instructions: shop.instructions,
       max_file_mb: MAX_FILE_BYTES / 1024 / 1024, max_total_mb: MAX_TOTAL_BYTES / 1024 / 1024, max_files: MAX_FILES,
       allowed_extensions: ALLOWED_EXTENSIONS, categories: CATEGORIES,
+      turnstile_site_key: turnstileConfig(context.env, context.request.url)?.siteKey || null,
     }));
   }
   if (context.request.method === "POST") return respond(await receive(context, sql, shop, slug));
@@ -54,14 +58,28 @@ async function receive({ request, env }, sql, shop, slug) {
   if (files.length > MAX_FILES) return validationError("file", `Mỗi lần gửi tối đa ${MAX_FILES} file`);
   if (files.reduce((sum, f) => sum + f.size, 0) > MAX_TOTAL_BYTES) return validationError("file", `Tổng dung lượng tối đa ${MAX_TOTAL_BYTES / 1024 / 1024} MB mỗi lần gửi`);
 
-  // Vé CAPTCHA: phải hợp lệ và chỉ dùng được một lần. Chỉ "đốt" vé sau khi thông tin đã đúng.
-  const pass = String(form.get("captcha") || "");
-  const passInfo = tokenInfo(pass);
-  const needCaptcha = () => errorJson("Mời bấm đúng hình để gửi", 403, "CAPTCHA_REQUIRED");
-  if (!passInfo || !await checkPass(env.JWT_SECRET, slug, pass)) return needCaptcha();
-  if (await countHit(sql, shop.tenant_id, `pass:${passInfo.nonce}`, passInfo.expiresAt) > 1) return needCaptcha();
+  // Xác minh "không phải bot": Turnstile là chính; CAPTCHA hình là dự phòng khi Turnstile không dùng được.
+  // Chỉ kiểm tra (và "đốt" token) sau khi thông tin đã đúng.
+  const turnstile = turnstileConfig(env, request.url);
+  const turnstileToken = String(form.get("cf-turnstile-response") || "");
+  let fallback = false;
+  if (turnstile && turnstileToken) {
+    if (!await verifyTurnstile(turnstile, turnstileToken, request.headers.get("CF-Connecting-IP"))) {
+      return errorJson("Chưa xác minh được. Mời bấm Gửi lần nữa.", 403, "TURNSTILE_FAILED");
+    }
+  } else {
+    const pass = String(form.get("captcha") || "");
+    const passInfo = tokenInfo(pass);
+    const needCaptcha = () => errorJson("Mời bấm đúng hình để gửi", 403, "CAPTCHA_REQUIRED");
+    if (!passInfo || !await checkPass(env.JWT_SECRET, slug, pass)) return needCaptcha();
+    if (await countHit(sql, shop.tenant_id, `pass:${passInfo.nonce}`, passInfo.expiresAt) > 1) return needCaptcha();
+    fallback = !!turnstile;
+  }
 
   const ip = await clientBucket(request, shop.tenant_id);
+  if (fallback && await countHit(sql, shop.tenant_id, `pic:${ip}`, windowStart(3600)) > FALLBACK_PER_IP_PER_HOUR) {
+    return errorJson("Bạn gửi quá nhiều lần. Vui lòng thử lại sau hoặc liên hệ cửa hàng.", 429, "TOO_MANY_SUBMISSIONS");
+  }
   if (await countHit(sql, shop.tenant_id, `ip:${ip}`, windowStart(3600)) > PER_IP_PER_HOUR
       || await countHit(sql, shop.tenant_id, "shop", windowStart(86400)) > PER_SHOP_PER_DAY) {
     return errorJson("Bạn gửi quá nhiều lần. Vui lòng thử lại sau hoặc liên hệ cửa hàng.", 429, "TOO_MANY_SUBMISSIONS");

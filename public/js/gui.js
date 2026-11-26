@@ -29,6 +29,7 @@ async function load() {
     $("camera-wrap").hidden = !matchMedia("(pointer: coarse)").matches;
     try { $("name").value = localStorage.getItem("gui_name") || ""; $("phone").value = localStorage.getItem("gui_phone") || ""; } catch { /* trình duyệt chặn storage */ }
     show("ready");
+    if (data.turnstile_site_key) startTurnstile(data.turnstile_site_key);
   } catch { $("err-msg").textContent = "Không kết nối được. Vui lòng kiểm tra mạng và tải lại trang."; show("error"); }
 }
 
@@ -77,7 +78,45 @@ drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
 
 function problem(message, field) { $("msg").textContent = message; if (field) $(field).focus(); }
 
-// ── Chống spam: "Bấm vào hình ___" — một lần chạm, không phải gõ chữ ──────────
+// ── Chống spam chính: Cloudflare Turnstile (thường khách không phải bấm gì) ────
+// "off" = chưa bật; "failed" = không tải / không chạy được → chuyển sang bấm hình.
+// "rejected" = server đã từ chối token: KHÔNG được quay lại Turnstile trong lần mở trang này, kẻo khách kẹt vòng lặp
+// (widget vẫn cấp token mới ngay cả khi secret ở server bị sai).
+const guard = { state: "off", token: "", widget: null, interactive: false, rejected: false };
+function startTurnstile(siteKey) {
+  guard.state = "loading";
+  const script = document.createElement("script");
+  script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+  script.async = true; script.defer = true;
+  script.onerror = () => { guard.state = "failed"; };
+  script.onload = () => {
+    try {
+      guard.widget = window.turnstile.render("#turnstile", {
+        sitekey: siteKey, action: "public_upload", language: "vi", size: "flexible",
+        appearance: "interaction-only",                    // chỉ hiện ô khi cần khách bấm
+        callback: token => { guard.token = token; guard.state = "ready"; guard.interactive = false; },
+        "before-interactive-callback": () => { guard.interactive = true; },
+        "expired-callback": () => { guard.token = ""; },
+        "timeout-callback": () => { guard.token = ""; },
+        "error-callback": () => { guard.token = ""; guard.state = "failed"; return true; },
+      });
+    } catch { guard.state = "failed"; }
+  };
+  document.head.append(script);
+}
+/** Chờ tối đa 8 giây để Turnstile cấp token. null = không có token. */
+async function turnstileToken() {
+  if (guard.state === "off" || guard.rejected) return null;
+  for (let i = 0; i < 16 && !guard.token && guard.state !== "failed" && !guard.interactive; i++) await new Promise(r => setTimeout(r, 500));
+  return guard.token || null;
+}
+/** Token chỉ dùng một lần: lấy token mới cho lần gửi sau. */
+function renewTurnstile() {
+  guard.token = "";
+  if (guard.widget !== null) window.turnstile?.reset(guard.widget);
+}
+
+// ── Chống spam dự phòng: "Bấm vào hình ___" — một lần chạm, không phải gõ chữ ──────────
 // Trả về "vé" khi bấm đúng, null nếu khách đóng hộp.
 function askCaptcha() {
   return new Promise(resolve => {
@@ -134,11 +173,23 @@ $("form").addEventListener("submit", async event => {
   if (!picked.length) return problem("Vui lòng chọn ít nhất 1 file");
   if (picked.reduce((sum, p) => sum + p.file.size, 0) > info.max_total_mb * 1024 * 1024) return problem(`Tổng dung lượng tối đa ${info.max_total_mb} MB. Hãy gửi thành nhiều lần.`);
   busy++; $("submit").disabled = true;          // không cho bấm Gửi hai lần trong lúc chọn hình
-  const pass = await askCaptcha();
+  $("msg").textContent = guard.state === "off" || guard.rejected ? "" : "Đang kiểm tra an toàn…";
+  const token = await turnstileToken();
+  $("msg").textContent = "";
+  let pass = null;
+  if (!token) {
+    // Turnstile đang chờ khách đánh dấu vào ô thì nhắc khách; chỉ khi nó hỏng / quá lâu mới chuyển sang bấm hình.
+    if (guard.interactive && guard.state !== "failed" && !guard.rejected) {
+      busy--; $("submit").disabled = false;
+      $("turnstile").scrollIntoView({ block: "center" });
+      return problem("Mời đánh dấu vào ô xác minh rồi bấm Gửi lần nữa");
+    }
+    pass = await askCaptcha();
+  }
   busy--; $("submit").disabled = false;
-  if (!pass) return;
+  if (!token && !pass) return;
   const body = new FormData();
-  body.set("captcha", pass);
+  if (token) body.set("cf-turnstile-response", token); else body.set("captcha", pass);
   body.set("name", name); body.set("phone", phone); body.set("category", $("category").value); body.set("note", $("note").value);
   body.set("website", $("website").value);
   for (const item of picked) body.append("file", item.file);
@@ -147,6 +198,7 @@ $("form").addEventListener("submit", async event => {
   try {
     const res = await fetch(api, { method: "POST", body });
     const data = await res.json().catch(() => ({}));
+    if (data.code === "TURNSTILE_FAILED") { guard.rejected = true; $("turnstile").hidden = true; }   // lần bấm sau chuyển sang bấm hình
     if (!res.ok) throw new Error(data.details?.[0]?.message || data.message || `Lỗi ${res.status}`);
     const failed = (data.rejected || []).map(r => `${r.file_name}: ${r.message}`);
     $("done-code").textContent = data.code;
@@ -156,7 +208,10 @@ $("form").addEventListener("submit", async event => {
     window.scrollTo({ top: 0 });
   } catch (error) {
     problem(error.message === "Failed to fetch" ? "Mất kết nối, vui lòng thử lại (file vẫn còn đây)" : error.message);
-  } finally { $("submit").disabled = false; $("submit").textContent = "Gửi cho cửa hàng"; }
+  } finally {
+    if (token && !guard.rejected) renewTurnstile();
+    $("submit").disabled = false; $("submit").textContent = "Gửi cho cửa hàng";
+  }
 });
 $("again").onclick = () => { $("done").hidden = true; $("form").hidden = false; };
 window.addEventListener("beforeunload", e => { if (picked.length) { e.preventDefault(); e.returnValue = ""; } });
