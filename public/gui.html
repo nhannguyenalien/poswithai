@@ -14,6 +14,12 @@
     .drop.over { border-color: #206bc4; background: #eef5ff; }
     .pre-line, #msg { white-space: pre-line; }
     .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+    #captcha { border: 0; border-radius: 16px; padding: 0; width: min(440px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+    #captcha::backdrop { background: rgba(15, 23, 42, .6); }
+    .c-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; }
+    .c-grid button { font-size: 3.2rem; line-height: 1; min-height: 104px; background: #fff; border: 2px solid #cbd2dd; border-radius: 14px; cursor: pointer; }
+    .c-grid button:hover, .c-grid button:focus-visible { border-color: #206bc4; background: #eef5ff; }
+    .c-grid button:disabled { opacity: .5; }
   </style>
 </head>
 <body>
@@ -60,6 +66,16 @@
     <p class="text-secondary small mt-3">Thông tin và file của bạn chỉ nhân viên cửa hàng xem được.</p>
   </div>
 </div>
-<script type="module" src="/js/gui.js?v=20261126a"></script>
+<dialog id="captcha" aria-labelledby="c-title">
+  <div class="p-3 text-center">
+    <div class="fs-3" id="c-title">Bước cuối: <b>bấm vào hình</b></div>
+    <div class="h1 my-2 text-primary" id="c-question" aria-live="polite"></div>
+    <button type="button" class="btn mb-3" id="c-speak">🔊 Nghe đọc</button>
+    <div class="c-grid" id="c-options"></div>
+    <p class="fs-4 text-danger mt-3 mb-0" id="c-msg" role="alert"></p>
+    <div class="d-flex justify-content-between mt-3"><button type="button" class="btn btn-lg" id="c-cancel">Quay lại</button><button type="button" class="btn btn-lg" id="c-again">🔄 Đổi hình khác</button></div>
+  </div>
+</dialog>
+<script type="module" src="/js/gui.js?v=20261126b"></script>
 </body>
 </html>

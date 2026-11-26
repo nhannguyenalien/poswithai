@@ -2,7 +2,8 @@
 // Chỉ có chiều GỬI LÊN: không trả lại bất cứ dữ liệu khách hàng hay file nào.
 // Mọi file vào "Hộp thư khách gửi" ở trạng thái chờ duyệt.
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
-import { sha256Hex } from "../../_auth.js";
+import { checkPass, tokenInfo } from "../../_captcha.js";
+import { findShop, shopUnavailable, withNoStore, clientBucket, countHit, windowStart } from "../../_public-shop.js";
 import {
   ALLOWED_EXTENSIONS, CATEGORIES, MAX_FILE_BYTES, documentStorage, storageNotConfigured, storeDocument,
   logEvent, normalizePhone, submissionCode, validationError,
@@ -12,23 +13,15 @@ const MAX_FILES = 10;
 const MAX_TOTAL_BYTES = 60 * 1024 * 1024;
 const PER_IP_PER_HOUR = 20;          // khách dùng chung wifi cửa hàng nên không đặt quá thấp
 const PER_SHOP_PER_DAY = 300;        // trần chi phí lưu trữ nếu link bị phát tán
-const SLUG_RE = /^[a-z0-9]{8,40}$/;
-const NO_STORE = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 
 export async function onRequest(context) {
   const preflight = handleOptions(context.request);
   if (preflight) return preflight;
-  const respond = response => { for (const [k, v] of Object.entries(NO_STORE)) response.headers.set(k, v); return response; };
+  const respond = withNoStore;
   const sql = getDb(context.env);
   const slug = context.params.slug || "";
-  const rows = SLUG_RE.test(slug) ? await sql`
-    SELECT l.tenant_id, l.enabled, l.title, l.instructions, t.name AS business_name
-    FROM doc_shop_links l JOIN tenants t ON t.id = l.tenant_id WHERE l.slug = ${slug}
-  ` : [];
-  if (!rows.length || !rows[0].enabled) {
-    return respond(errorJson("Link nhận tài liệu không tồn tại hoặc đang tạm đóng. Vui lòng liên hệ cửa hàng.", 404, "SHOP_LINK_UNAVAILABLE"));
-  }
-  const shop = rows[0];
+  const shop = await findShop(sql, slug);
+  if (!shop) return respond(shopUnavailable());
   if (context.request.method === "GET") {
     return respond(json({
       business_name: shop.business_name, title: shop.title || "Gửi tài liệu cho cửa hàng", instructions: shop.instructions,
@@ -36,22 +29,11 @@ export async function onRequest(context) {
       allowed_extensions: ALLOWED_EXTENSIONS, categories: CATEGORIES,
     }));
   }
-  if (context.request.method === "POST") return respond(await receive(context, sql, shop));
+  if (context.request.method === "POST") return respond(await receive(context, sql, shop, slug));
   return respond(errorJson("Method not allowed", 405, "METHOD_NOT_ALLOWED"));
 }
 
-/** Tăng bộ đếm theo cửa sổ thời gian (nguyên tử) và trả giá trị mới. */
-async function hit(sql, tenantId, bucket, windowSeconds) {
-  const start = new Date(Math.floor(Date.now() / (windowSeconds * 1000)) * windowSeconds * 1000).toISOString();
-  const rows = await sql`
-    INSERT INTO doc_upload_counters (tenant_id, bucket, window_start, hits) VALUES (${tenantId}, ${bucket}, ${start}, 1)
-    ON CONFLICT (tenant_id, bucket, window_start) DO UPDATE SET hits = doc_upload_counters.hits + 1
-    RETURNING hits
-  `;
-  return rows[0].hits;
-}
-
-async function receive({ request, env }, sql, shop) {
+async function receive({ request, env }, sql, shop, slug) {
   if (!documentStorage(env).ready) return storageNotConfigured();
   if (Number(request.headers.get("Content-Length") || 0) > MAX_TOTAL_BYTES + 1024 * 1024) {
     return errorJson("Tổng dung lượng file quá lớn", 413, "PAYLOAD_TOO_LARGE");
@@ -72,10 +54,16 @@ async function receive({ request, env }, sql, shop) {
   if (files.length > MAX_FILES) return validationError("file", `Mỗi lần gửi tối đa ${MAX_FILES} file`);
   if (files.reduce((sum, f) => sum + f.size, 0) > MAX_TOTAL_BYTES) return validationError("file", `Tổng dung lượng tối đa ${MAX_TOTAL_BYTES / 1024 / 1024} MB mỗi lần gửi`);
 
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const ipHash = (await sha256Hex(`${shop.tenant_id}:${ip}`)).slice(0, 32);
-  if (await hit(sql, shop.tenant_id, `ip:${ipHash}`, 3600) > PER_IP_PER_HOUR
-      || await hit(sql, shop.tenant_id, "shop", 86400) > PER_SHOP_PER_DAY) {
+  // Vé CAPTCHA: phải hợp lệ và chỉ dùng được một lần. Chỉ "đốt" vé sau khi thông tin đã đúng.
+  const pass = String(form.get("captcha") || "");
+  const passInfo = tokenInfo(pass);
+  const needCaptcha = () => errorJson("Mời bấm đúng hình để gửi", 403, "CAPTCHA_REQUIRED");
+  if (!passInfo || !await checkPass(env.JWT_SECRET, slug, pass)) return needCaptcha();
+  if (await countHit(sql, shop.tenant_id, `pass:${passInfo.nonce}`, passInfo.expiresAt) > 1) return needCaptcha();
+
+  const ip = await clientBucket(request, shop.tenant_id);
+  if (await countHit(sql, shop.tenant_id, `ip:${ip}`, windowStart(3600)) > PER_IP_PER_HOUR
+      || await countHit(sql, shop.tenant_id, "shop", windowStart(86400)) > PER_SHOP_PER_DAY) {
     return errorJson("Bạn gửi quá nhiều lần. Vui lòng thử lại sau hoặc liên hệ cửa hàng.", 429, "TOO_MANY_SUBMISSIONS");
   }
   if (Math.random() < 0.02) sql`DELETE FROM doc_upload_counters WHERE window_start < now() - interval '3 days'`.catch(() => {});

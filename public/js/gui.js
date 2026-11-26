@@ -77,6 +77,54 @@ drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
 
 function problem(message, field) { $("msg").textContent = message; if (field) $(field).focus(); }
 
+// ── Chống spam: "Bấm vào hình ___" — một lần chạm, không phải gõ chữ ──────────
+// Trả về "vé" khi bấm đúng, null nếu khách đóng hộp.
+function askCaptcha() {
+  return new Promise(resolve => {
+    const dlg = $("captcha");
+    let finished = false, question = "";
+    const finish = value => { if (finished) return; finished = true; window.speechSynthesis?.cancel(); if (dlg.open) dlg.close(); resolve(value); };
+    async function next(message = "") {
+      $("c-options").replaceChildren(); $("c-question").textContent = "Đang tải…"; $("c-msg").textContent = message;
+      try {
+        const res = await fetch(`${api}/captcha`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || `Lỗi ${res.status}`);
+        question = data.question;
+        $("c-question").textContent = question.toUpperCase();
+        $("c-options").replaceChildren(...data.options.map((option, index) => {
+          const button = el("button", "", option.emoji);
+          button.type = "button"; button.setAttribute("aria-label", `Hình số ${index + 1}: ${option.emoji}`);
+          button.onclick = () => answer(data.token, option.id);
+          return button;
+        }));
+      } catch { $("c-question").textContent = ""; $("c-msg").textContent = "Không tải được hình. Kiểm tra mạng rồi bấm “Đổi hình khác”."; }
+    }
+    async function answer(token, id) {
+      for (const b of $("c-options").children) b.disabled = true;
+      try {
+        const res = await fetch(`${api}/captcha`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, answer: id }) });
+        const data = await res.json();
+        if (res.ok) return finish(data.pass);
+        if (res.status === 429) { $("c-msg").textContent = data.message; $("c-options").replaceChildren(); return; }
+        await next(data.message || "Chưa đúng, mời bấm lại");
+      } catch { await next("Mất kết nối, mời bấm lại"); }
+    }
+    $("c-speak").hidden = !window.speechSynthesis;
+    $("c-speak").onclick = () => {
+      window.speechSynthesis.cancel();
+      const speech = new SpeechSynthesisUtterance(`Bấm vào hình ${question}`);
+      speech.lang = "vi-VN"; speech.rate = 0.85;
+      window.speechSynthesis.speak(speech);
+    };
+    $("c-again").onclick = () => next();
+    $("c-cancel").onclick = () => finish(null);
+    dlg.onclose = () => finish(null);
+    dlg.showModal();
+    next();
+  });
+}
+
 $("form").addEventListener("submit", async event => {
   event.preventDefault();
   if (busy) return;
@@ -85,7 +133,12 @@ $("form").addEventListener("submit", async event => {
   if (phone.replace(/\D/g, "").length < 9) return problem("Vui lòng nhập số điện thoại hợp lệ", "phone");
   if (!picked.length) return problem("Vui lòng chọn ít nhất 1 file");
   if (picked.reduce((sum, p) => sum + p.file.size, 0) > info.max_total_mb * 1024 * 1024) return problem(`Tổng dung lượng tối đa ${info.max_total_mb} MB. Hãy gửi thành nhiều lần.`);
+  busy++; $("submit").disabled = true;          // không cho bấm Gửi hai lần trong lúc chọn hình
+  const pass = await askCaptcha();
+  busy--; $("submit").disabled = false;
+  if (!pass) return;
   const body = new FormData();
+  body.set("captcha", pass);
   body.set("name", name); body.set("phone", phone); body.set("category", $("category").value); body.set("note", $("note").value);
   body.set("website", $("website").value);
   for (const item of picked) body.append("file", item.file);
