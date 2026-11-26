@@ -94,11 +94,11 @@ export async function storeDocument(sql, env, tenantId, file, meta) {
   try {
     await sql`
       INSERT INTO documents (id, tenant_id, dossier_id, customer_id, title, category, file_name, mime_type,
-        size_bytes, sha256, object_key, source, status, uploaded_by, uploader_name, uploader_contact, link_id, slot_key)
+        size_bytes, sha256, object_key, source, status, uploaded_by, uploader_name, uploader_contact, link_id, slot_key, submission_id)
       VALUES (${id}, ${tenantId}, ${meta.dossierId || null}, ${meta.customerId || null},
         ${meta.title || checked.fileName}, ${meta.category || "other"}, ${checked.fileName}, ${checked.mime},
         ${bytes.byteLength}, ${sha256}, ${objectKey}, ${meta.source}, ${meta.status},
-        ${meta.uploadedBy || null}, ${meta.uploaderName || null}, ${meta.uploaderContact || null}, ${meta.linkId || null}, ${meta.slotKey || null})
+        ${meta.uploadedBy || null}, ${meta.uploaderName || null}, ${meta.uploaderContact || null}, ${meta.linkId || null}, ${meta.slotKey || null}, ${meta.submissionId || null})
     `;
   } catch (error) {
     await s3DeleteObject(storage.cfg, objectKey).catch(() => {});
@@ -404,6 +404,34 @@ export function slotProgress(slots, docs) {
     const rejected = mine.filter(d => d.status === "rejected").sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
     return { ...s, status, count: mine.length, reject_note: status === "rejected" ? rejected?.review_note || null : null };
   });
+}
+
+// ── Link nhận file công khai của cửa hàng ────────────────────────────────────
+const SLUG_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+export function randomCode(length, alphabet = SLUG_ALPHABET) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(length)), b => alphabet[b % alphabet.length]).join("");
+}
+export const submissionCode = () => `GUI-${randomCode(6, CODE_ALPHABET)}`;
+
+/** Chuẩn hoá số điện thoại Việt Nam về dạng chỉ chữ số bắt đầu bằng 0. null nếu không hợp lệ. */
+export function normalizePhone(input) {
+  let digits = String(input || "").replace(/\D/g, "");
+  if (digits.startsWith("84") && digits.length >= 11) digits = `0${digits.slice(2)}`;
+  return digits.length >= 9 && digits.length <= 15 ? digits : null;
+}
+
+/** Trạng thái phiếu tiếp nhận suy ra từ các file của nó (khi duyệt lẻ từng file ở nơi khác). */
+export async function syncSubmission(sql, tenantId, submissionId) {
+  if (!submissionId) return;
+  await sql`
+    UPDATE doc_submissions s SET
+      status = CASE
+        WHEN EXISTS (SELECT 1 FROM documents d WHERE d.tenant_id = s.tenant_id AND d.submission_id = s.id AND d.deleted_at IS NULL AND d.status = 'pending') THEN 'new'
+        WHEN EXISTS (SELECT 1 FROM documents d WHERE d.tenant_id = s.tenant_id AND d.submission_id = s.id AND d.deleted_at IS NULL AND d.status = 'approved') THEN 'filed'
+        ELSE 'rejected' END,
+      handled_at = now()
+    WHERE s.id = ${submissionId} AND s.tenant_id = ${tenantId} AND s.status <> 'spam'
+  `;
 }
 
 export { json, errorJson };

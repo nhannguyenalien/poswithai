@@ -48,6 +48,8 @@ export const BACKUP_TABLES = [
   // Kho văn bản: chỉ metadata (file nằm ở bucket riêng, cần sao lưu bucket song song).
   { name: "doc_templates", tenantFilter: true, pk: "id" },
   { name: "doc_dossiers", tenantFilter: true, pk: "id" },
+  { name: "doc_shop_links", tenantFilter: true, pk: "id" },
+  { name: "doc_submissions", tenantFilter: true, pk: "id" },
   { name: "documents", tenantFilter: true, pk: "id" },
   { name: "doc_request_links", tenantFilter: true, pk: "id" },
   { name: "document_events", tenantFilter: true, pk: "id" },

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Khách gửi file — POS</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
+  <link rel="stylesheet" href="/css/app.css"/>
+  <style>
+    dialog { border: 0; border-radius: 8px; padding: 0; width: min(560px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+    dialog::backdrop { background: rgba(15, 23, 42, .5); }
+    dialog.wide { width: min(960px, 96vw); }
+    dialog form, dialog .dlg-body { padding: 1.25rem; }
+    .thumb { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; background: #eef0f4; display: flex; align-items: center; justify-content: center; cursor: pointer; border: 1px solid #dde1e8; overflow: hidden; }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .file-tile { width: 116px; }
+    .file-tile .name { font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #viewer-body { min-height: 60vh; max-height: 75vh; overflow: auto; background: #f1f5f9; }
+    #viewer-body iframe { width: 100%; height: 75vh; border: 0; }
+    #viewer-body img { max-width: 100%; display: block; margin: 0 auto; }
+    .link-box { font-family: ui-monospace, monospace; word-break: break-all; background: #f1f5f9; padding: .5rem .75rem; border-radius: 6px; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark"></aside>
+  <main class="page-wrapper">
+    <div class="page-header"><div class="container-xl"><div class="row align-items-center">
+      <div class="col"><h2 class="page-title">Khách gửi file</h2>
+        <div class="text-secondary">Khách quét QR hoặc mở link công khai để gửi — kiểm tra rồi đưa vào lưu trữ</div></div>
+      <div class="col-auto"><button class="btn btn-primary" id="btn-link">Link &amp; mã QR</button></div>
+    </div></div></div>
+
+    <div class="page-body"><div class="container-xl">
+      <div id="message" role="status" class="alert alert-info" hidden></div>
+
+      <section id="link-card" class="card mb-3" hidden><div class="card-body">
+        <div id="link-none"><p>Chưa có link công khai. Tạo link để in mã QR dán ở quầy: khách quét, điền họ tên và số điện thoại rồi gửi file, không cần đăng nhập.</p>
+          <button class="btn btn-primary" id="link-create">Tạo link công khai</button></div>
+        <div id="link-have" class="row g-3" hidden>
+          <div class="col-md-7">
+            <label class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="link-enabled"/><span class="form-check-label">Đang nhận file</span></label>
+            <div class="link-box mb-2" id="link-url"></div>
+            <div class="btn-list mb-3"><button class="btn btn-sm" id="link-copy">Sao chép link</button><a class="btn btn-sm" id="link-open" target="_blank" rel="noopener">Mở thử</a><button class="btn btn-sm btn-outline-danger" id="link-regen">Đổi link mới</button></div>
+            <form id="link-form"><div class="mb-2"><label class="form-label" for="link-title">Tiêu đề khách thấy</label><input id="link-title" class="form-control" maxlength="200" placeholder="Gửi tài liệu cho cửa hàng"/></div>
+              <div class="mb-2"><label class="form-label" for="link-instr">Hướng dẫn</label><textarea id="link-instr" class="form-control" rows="2" maxlength="1000" placeholder="VD: Gửi ảnh CCCD, hoá đơn hoặc phiếu đã ký. Ghi mã đơn ở ô ghi chú."></textarea></div>
+              <button class="btn btn-sm btn-primary">Lưu nội dung</button></form>
+          </div>
+          <div class="col-md-5 text-center">
+            <canvas id="link-qr" aria-label="Mã QR của link công khai"></canvas>
+            <div class="btn-list justify-content-center mt-2"><button class="btn btn-sm" id="qr-save">Tải ảnh QR</button><button class="btn btn-sm" id="qr-print">In phiếu QR dán quầy</button></div>
+          </div>
+        </div>
+      </div></section>
+
+      <div class="d-flex flex-wrap gap-2 mb-3">
+        <div class="btn-group" id="views" role="group" aria-label="Lọc trạng thái">
+          <button type="button" class="btn active" data-status="new">Chờ duyệt<span id="n-new" class="badge bg-orange text-white ms-2" hidden>0</span></button>
+          <button type="button" class="btn" data-status="filed">Đã lưu</button>
+          <button type="button" class="btn" data-status="rejected">Từ chối</button>
+          <button type="button" class="btn" data-status="">Tất cả</button>
+        </div>
+        <form id="search" class="d-flex gap-2 flex-fill"><input id="q" class="form-control" placeholder="Tìm tên, số điện thoại, mã GUI-…, ghi chú"/><button class="btn">Tìm</button></form>
+      </div>
+
+      <div id="list"></div>
+      <div class="d-flex gap-2 my-3 align-items-center">
+        <button id="prev" class="btn">Trước</button><span id="page" class="text-secondary"></span><button id="next" class="btn">Sau</button>
+      </div>
+    </div></div>
+  </main>
+</div>
+
+<dialog id="dlg-accept"><form method="dialog" id="form-accept">
+  <h3>Đưa vào lưu trữ</h3>
+  <p class="text-secondary" id="a-summary"></p>
+  <fieldset class="mb-3"><legend class="form-label">Khách hàng</legend><div id="a-customers"></div>
+    <input id="a-customer-search" class="form-control mt-1" list="dl-a-customer" placeholder="Gõ tên hoặc SĐT khách" autocomplete="off" hidden/><datalist id="dl-a-customer"></datalist></fieldset>
+  <fieldset class="mb-3"><legend class="form-label">Hồ sơ</legend>
+    <label class="form-check"><input class="form-check-input" type="radio" name="dossier" value="new" checked/><span class="form-check-label">Tạo hồ sơ mới</span></label>
+    <div class="row g-2 ms-3 mb-2" id="a-new-wrap"><div class="col-sm-7"><input id="a-name" class="form-control form-control-sm" maxlength="200" aria-label="Tên hồ sơ mới"/></div>
+      <div class="col-sm-5"><select id="a-type" class="form-select form-select-sm" aria-label="Mẫu giấy tờ"></select></div></div>
+    <label class="form-check"><input class="form-check-input" type="radio" name="dossier" value="existing"/><span class="form-check-label">Thêm vào hồ sơ có sẵn</span></label>
+    <div class="ms-3 mb-2" id="a-existing-wrap" hidden><input id="a-dossier-search" class="form-control form-control-sm mb-1" placeholder="Tìm mã hồ sơ, số đơn, tên khách"/><select id="a-dossier" class="form-select form-select-sm" aria-label="Hồ sơ có sẵn"></select></div>
+    <label class="form-check"><input class="form-check-input" type="radio" name="dossier" value="none"/><span class="form-check-label">Chỉ lưu file, không vào hồ sơ</span></label>
+  </fieldset>
+  <p id="a-msg" class="text-danger" role="alert"></p>
+  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Huỷ</button><button class="btn btn-success" id="a-submit">Duyệt &amp; lưu</button></div>
+</form></dialog>
+
+<dialog id="dlg-reject"><form method="dialog" id="form-reject">
+  <h3>Từ chối phiếu gửi</h3><p class="text-secondary" id="r-summary"></p>
+  <textarea id="r-note" class="form-control mb-3" rows="3" maxlength="500" placeholder="Lý do (lưu nội bộ), VD: ảnh mờ, gửi nhầm…" required></textarea>
+  <div class="d-flex justify-content-end gap-2"><button type="button" class="btn" data-close>Huỷ</button><button class="btn btn-danger">Từ chối</button></div>
+</form></dialog>
+
+<dialog id="dlg-viewer" class="wide"><div class="dlg-body">
+  <div class="d-flex justify-content-between align-items-center mb-2"><h3 class="mb-0 text-break" id="v-title"></h3>
+    <div class="btn-list flex-nowrap"><a class="btn btn-sm" id="v-download">Tải về</a><button class="btn btn-sm" data-close>Đóng</button></div></div>
+  <div id="viewer-body"></div>
+</div></dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
+<script type="module" src="/js/doc-inbox.js?v=20261126a"></script>
+</body>
+</html>

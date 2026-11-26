@@ -170,3 +170,18 @@ test("saved field keys survive a rename so values are never lost", () => {
   assert.equal(renamed[0].key, first[0].key);
   assert.equal(renamed[0].value, "12");
 });
+
+import { normalizePhone, submissionCode, randomCode } from "../functions/_documents.js";
+test("public upload: Vietnamese phone numbers are normalised for customer matching", () => {
+  assert.equal(normalizePhone("0901 234 567"), "0901234567");
+  assert.equal(normalizePhone("+84 901-234-567"), "0901234567");
+  assert.equal(normalizePhone("84901234567"), "0901234567");
+  assert.equal(normalizePhone("123"), null);
+  assert.equal(normalizePhone("abc"), null);
+  assert.equal(normalizePhone("1".repeat(20)), null);
+});
+test("public upload: slugs and receipt codes are random and well formed", () => {
+  assert.match(randomCode(14), /^[a-z2-9]{14}$/);
+  assert.notEqual(randomCode(14), randomCode(14));
+  assert.match(submissionCode(), /^GUI-[A-HJ-NP-Z2-9]{6}$/);
+});

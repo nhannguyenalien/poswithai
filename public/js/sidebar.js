@@ -7,6 +7,7 @@ import { renderUserInfo, logout } from "/js/auth.js";
 
 const NAV = [
   { href: "/documents.html", icon: "📁", label: "Kho văn bản" },
+  { href: "/doc-inbox.html", icon: "📥", label: "Khách gửi file" },
   { href: "/legacy-invoices.html", icon: "🗃️", label: "Chứng từ POS cũ" },
   { href: "/dashboard.html",            icon: "📊", label: "Tổng quan" },
   { href: "/orders.html",           icon: "🧾", label: "Bán lẻ POS" },
@@ -84,6 +85,22 @@ export function initSidebar() {
   // Inject vào thẻ <aside> có sẵn trong trang
   const aside = document.querySelector("aside.navbar-vertical");
   if (aside) aside.innerHTML = html;
+
+  // Số phiếu khách gửi đang chờ duyệt, hiện ngay trên menu. Lỗi (không có quyền, mất mạng) thì bỏ qua.
+  const inbox = aside?.querySelector('a[href="/doc-inbox.html"] .nav-link-title');
+  const token = localStorage.getItem("pos_token");
+  if (inbox && token) {
+    fetch("/api/doc-submissions?count=1", { headers: { Authorization: `Bearer ${token}` } })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (!data?.new) return;
+        const badge = document.createElement("span");
+        badge.className = "badge bg-orange text-white ms-2";
+        badge.textContent = data.new;
+        inbox.append(badge);
+      })
+      .catch(() => {});
+  }
 
   // Đưa bộ chọn ngôn ngữ vào thanh menu sau khi sidebar được render.
   window.i18n?.mountSelector?.();

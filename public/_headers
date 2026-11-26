@@ -56,3 +56,16 @@
   Cache-Control: no-cache, max-age=0, must-revalidate
 /doc-form.html
   Cache-Control: no-cache, max-age=0, must-revalidate
+
+/gui
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+/gui.html
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+/doc-inbox
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/doc-inbox.html
+  Cache-Control: no-cache, max-age=0, must-revalidate

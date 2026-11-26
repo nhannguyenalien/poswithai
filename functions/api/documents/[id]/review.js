@@ -1,6 +1,6 @@
 import { getDb, json, errorJson, handleOptions } from "../../../_db.js";
 import { requireAuth, requirePermission } from "../../../_auth.js";
-import { logEvent, refreshDossier, validationError } from "../../../_documents.js";
+import { logEvent, refreshDossier, syncSubmission, validationError } from "../../../_documents.js";
 
 // Kiểm duyệt tài liệu khách gửi qua link: duyệt hoặc từ chối (kèm lý do cho khách gửi lại).
 export async function onRequest(context) {
@@ -45,6 +45,8 @@ export async function onRequest(context) {
       signed_at = ${status === "approved" ? new Date().toISOString() : null}, updated_at = now()
     WHERE signed_document_id = ${rows[0].id} AND tenant_id = ${auth.tenantId}
   `;
+  const origin = await sql`SELECT submission_id FROM documents WHERE id = ${rows[0].id} AND tenant_id = ${auth.tenantId}`;
+  await syncSubmission(sql, auth.tenantId, origin[0]?.submission_id);   // file gửi qua link công khai: cập nhật phiếu tiếp nhận
   await refreshDossier(sql, auth.tenantId, rows[0].dossier_id);
   await logEvent(sql, auth.tenantId, { documentId: rows[0].id, dossierId: rows[0].dossier_id, action: status, actor: auth.userId, detail: note ? { note } : null });
   return json({ id: rows[0].id, status });

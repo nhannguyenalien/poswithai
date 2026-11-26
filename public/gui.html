@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="robots" content="noindex,nofollow"/>
+  <meta name="referrer" content="no-referrer"/>
+  <title>Gửi tài liệu cho cửa hàng</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
+  <style>
+    body { background: #f4f6fa; }
+    .wrap { max-width: 560px; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+    .drop { border: 2px dashed #9aa5b8; border-radius: 14px; padding: 1.5rem 1rem; text-align: center; background: #fff; cursor: pointer; display: block; }
+    .drop.over { border-color: #206bc4; background: #eef5ff; }
+    .pre-line, #msg { white-space: pre-line; }
+    .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div id="state-loading" class="text-center text-secondary py-5">Đang tải…</div>
+  <div id="state-error" hidden class="card"><div class="card-body text-center py-5">
+    <h2 class="mb-2">Không mở được trang</h2><p class="text-secondary mb-0" id="err-msg"></p></div></div>
+
+  <div id="state-ready" hidden>
+    <div class="text-secondary" id="shop"></div>
+    <h1 class="h2 mb-2" id="title"></h1>
+    <p class="pre-line" id="instructions"></p>
+
+    <form id="form" class="card" novalidate><div class="card-body">
+      <div class="mb-3"><label class="form-label" for="name">Họ tên / tên đơn vị *</label><input id="name" class="form-control form-control-lg" maxlength="120" autocomplete="name" required/></div>
+      <div class="mb-3"><label class="form-label" for="phone">Số điện thoại *</label><input id="phone" class="form-control form-control-lg" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" required/></div>
+      <div class="mb-3"><label class="form-label" for="category">Bạn gửi gì?</label><select id="category" class="form-select"></select></div>
+      <div class="mb-3"><label class="form-label" for="note">Ghi chú</label><textarea id="note" class="form-control" rows="2" maxlength="1000" placeholder="VD: mã đơn hàng, nội dung cần cửa hàng xử lý…"></textarea></div>
+      <div class="hp" aria-hidden="true"><label>Website<input id="website" tabindex="-1" autocomplete="off"/></label></div>
+
+      <label class="drop mb-2" id="drop" for="files">
+        <div class="h3 mb-1">📎 Chọn file *</div>
+        <div class="text-secondary small">hoặc kéo thả vào đây • chọn được nhiều file</div>
+        <div class="text-secondary small" id="hint"></div>
+        <input id="files" type="file" multiple hidden/>
+      </label>
+      <div class="d-grid mb-2" id="camera-wrap" hidden>
+        <label class="btn btn-outline-primary btn-lg" for="camera">📷 Chụp ảnh giấy tờ</label>
+        <input id="camera" type="file" accept="image/*" capture="environment" hidden/>
+      </div>
+      <ul class="list-group mb-2" id="picked" hidden></ul>
+      <p id="msg" class="text-danger mb-2" role="alert"></p>
+      <div class="d-grid"><button class="btn btn-primary btn-lg" id="submit">Gửi cho cửa hàng</button></div>
+    </div></form>
+
+    <div id="done" hidden class="card"><div class="card-body text-center py-4">
+      <div style="font-size:3rem">✅</div>
+      <h2>Cửa hàng đã nhận</h2>
+      <p class="mb-1">Mã tiếp nhận của bạn</p>
+      <div class="h1 mb-2" id="done-code"></div>
+      <p class="text-secondary" id="done-detail"></p>
+      <button class="btn btn-primary" id="again">Gửi thêm</button>
+    </div></div>
+    <p class="text-secondary small mt-3">Thông tin và file của bạn chỉ nhân viên cửa hàng xem được.</p>
+  </div>
+</div>
+<script type="module" src="/js/gui.js?v=20261126a"></script>
+</body>
+</html>
