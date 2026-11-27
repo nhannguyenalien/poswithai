@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Thông báo — POS</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
+  <link rel="stylesheet" href="/css/app.css"/>
+  <style>
+    dialog { border: 0; border-radius: 8px; padding: 0; width: min(720px, 96vw); max-height: 94vh; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+    dialog::backdrop { background: rgba(15, 23, 42, .5); }
+    dialog form { padding: 1.25rem; }
+    .link-box { font-family: ui-monospace, monospace; word-break: break-all; background: #f1f5f9; padding: .5rem .75rem; border-radius: 6px; }
+    .n-thumb { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; background: #eef0f4; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; flex: none; }
+    .img-tile { width: 128px; }
+    .img-tile img { width: 128px; height: 96px; object-fit: cover; border-radius: 8px; border: 2px solid #dde1e8; }
+    .img-tile.cover img { border-color: #206bc4; }
+    .videos img { width: 128px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark"></aside>
+  <main class="page-wrapper">
+    <div class="page-header"><div class="container-xl"><div class="row align-items-center">
+      <div class="col"><h2 class="page-title">Thông báo</h2>
+        <div class="text-secondary">Viết tin, khuyến mãi, lịch nghỉ… Ai có link đều xem được</div></div>
+      <div class="col-auto"><button class="btn btn-primary" id="btn-new">+ Viết thông báo</button></div>
+    </div></div></div>
+
+    <div class="page-body"><div class="container-xl">
+      <div id="message" role="status" class="alert alert-info" hidden></div>
+      <div class="card mb-3" id="store-card" hidden><div class="card-body">
+        <div class="mb-1 fw-medium">Link công khai của cửa hàng</div>
+        <div class="link-box mb-2" id="store-url"></div>
+        <div class="btn-list"><button class="btn btn-sm" id="store-copy">Sao chép link</button><a class="btn btn-sm" id="store-open" target="_blank" rel="noopener">Mở trang</a></div>
+      </div></div>
+      <div id="list"></div>
+      <div class="d-flex gap-2 my-3 align-items-center">
+        <button id="prev" class="btn">Trước</button><span id="page" class="text-secondary"></span><button id="next" class="btn">Sau</button>
+      </div>
+    </div></div>
+  </main>
+</div>
+
+<dialog id="dlg-edit"><form id="form" novalidate>
+  <h3 id="edit-title">Viết thông báo</h3>
+  <div class="mb-3"><label class="form-label" for="f-title">Tiêu đề *</label><input id="f-title" class="form-control" maxlength="200" placeholder="VD: Lịch nghỉ lễ 2/9"/></div>
+  <div class="mb-3"><label class="form-label" for="f-body">Nội dung</label>
+    <textarea id="f-body" class="form-control" rows="9" maxlength="20000" placeholder="Viết bình thường. Để trống 1 dòng để sang đoạn mới. Dán link YouTube trên 1 dòng riêng để chèn video vào giữa bài."></textarea></div>
+  <div class="mb-3"><div class="form-label">Hình ảnh (tối đa 10, ảnh đầu tiên là ảnh bìa)</div>
+    <div class="d-flex flex-wrap gap-2 mb-2" id="f-images"></div>
+    <label class="btn btn-outline-primary" for="f-files">📷 Thêm ảnh</label>
+    <input id="f-files" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden/>
+    <span class="text-secondary ms-2" id="f-uploading" role="status"></span></div>
+  <div class="mb-3"><label class="form-label" for="f-videos">Video YouTube (mỗi link 1 dòng, tối đa 5)</label>
+    <textarea id="f-videos" class="form-control" rows="2" placeholder="https://www.youtube.com/watch?v=…"></textarea>
+    <div class="d-flex flex-wrap gap-2 mt-2 videos" id="f-video-preview"></div></div>
+  <label class="form-check mb-3"><input class="form-check-input" type="checkbox" id="f-pinned"/><span class="form-check-label">Ghim lên đầu trang</span></label>
+  <p id="f-msg" class="text-danger" role="alert"></p>
+  <div class="d-flex flex-wrap justify-content-end gap-2">
+    <button type="button" class="btn me-auto" id="f-cancel">Đóng</button>
+    <button type="submit" class="btn" id="f-draft" value="draft">Lưu nháp</button>
+    <button type="submit" class="btn btn-primary" id="f-publish" value="published">Đăng công khai</button>
+  </div>
+</form></dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
+<script type="module" src="/js/notices.js?v=20261127a"></script>
+</body>
+</html>

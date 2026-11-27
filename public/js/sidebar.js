@@ -8,6 +8,7 @@ import { renderUserInfo, logout } from "/js/auth.js";
 const NAV = [
   { href: "/documents.html", icon: "📁", label: "Kho văn bản" },
   { href: "/doc-inbox.html", icon: "📥", label: "Khách gửi file" },
+  { href: "/notices.html", icon: "📣", label: "Thông báo" },
   { href: "/legacy-invoices.html", icon: "🗃️", label: "Chứng từ POS cũ" },
   { href: "/dashboard.html",            icon: "📊", label: "Tổng quan" },
   { href: "/orders.html",           icon: "🧾", label: "Bán lẻ POS" },

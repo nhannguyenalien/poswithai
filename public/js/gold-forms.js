@@ -1,6 +1,6 @@
 import { api } from "./api.js?v=20261124c";
 import { requireLogin, getAuthHeaders } from "./auth.js";
-import { initSidebar } from "./sidebar.js?v=20261126a";
+import { initSidebar } from "./sidebar.js?v=20261127a";
 import { formState } from "./documents-format.js?v=20261124c";
 import { FORM_LABELS } from "./doc-form-render.js?v=20261124c";
 

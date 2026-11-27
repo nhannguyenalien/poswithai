@@ -11,7 +11,7 @@ export function validateBackup(body, tenantId, columns) {
   const known = new Map(BACKUP_TABLES.map(t => [t.name,t]));
   for (const name of Object.keys(body.data)) if (!known.has(name)) throw new Error(`Bảng không được hỗ trợ: ${name}`);
   const missing = BACKUP_TABLES.filter(t => !(t.name in body.data)).map(t => t.name);
-  if (body.version === BACKUP_VERSION && missing.length) throw new Error('File backup thiếu bảng dữ liệu');
+  if (body.version === BACKUP_VERSION && BACKUP_TABLES.some(t => !t.optional && !(t.name in body.data))) throw new Error('File backup thiếu bảng dữ liệu');
   for (const t of BACKUP_TABLES) {
     if (!(t.name in body.data)) continue;
     const rows = body.data[t.name];
@@ -26,7 +26,7 @@ export function validateBackup(body, tenantId, columns) {
       if (Object.keys(row).sort().join(',') !== signature || Object.keys(row).some(c => !columns.get(t.name)?.has(c))) throw new Error(`Cột dữ liệu ${t.name} không hợp lệ`);
     }
   }
-  return missing.length ? [`File phiên bản cũ không chứa: ${missing.join(', ')}. Những bảng này được giữ nguyên.`] : [];
+  return missing.length ? [`File backup cũ không chứa: ${missing.join(', ')}. Những bảng này được giữ nguyên.`] : [];
 }
 
 export async function restoreBackup(sql, tenantId, body) {

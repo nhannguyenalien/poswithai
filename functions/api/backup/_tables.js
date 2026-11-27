@@ -55,6 +55,9 @@ export const BACKUP_TABLES = [
   { name: "document_events", tenantFilter: true, pk: "id" },
   { name: "doc_forms", tenantFilter: true, pk: "id" },
   { name: "doc_form_counters", tenantFilter: true, pk: "id" },
+  // optional: bảng thêm sau — file backup tạo trước đó không có vẫn khôi phục được.
+  // Ảnh nằm ở bucket văn bản (tiền tố notices/), cần sao lưu bucket song song.
+  { name: "store_notices", tenantFilter: true, pk: "id", optional: true },
 ];
 
 export const BACKUP_VERSION = 2;

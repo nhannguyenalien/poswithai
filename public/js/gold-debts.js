@@ -1,6 +1,6 @@
 import { api } from './api.js?v=20261124c';
 import { requireLogin } from './auth.js';
-import { initSidebar } from './sidebar.js?v=20261126a';
+import { initSidebar } from './sidebar.js?v=20261127a';
 requireLogin(); initSidebar();
 
 const $ = id => document.getElementById(id);
