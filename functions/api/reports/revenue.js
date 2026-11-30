@@ -78,7 +78,8 @@ export async function onRequest(context) {
   // ── 2. Doanh thu theo ngày ────────────────────────────
   const daily = await sql`
     SELECT
-      DATE(created_at AT TIME ZONE 'UTC') AS date,
+      -- created_at là TEXT (ISO 8601): phải ép kiểu trước khi đổi múi giờ; trả chuỗi YYYY-MM-DD cho web và mobile.
+      TO_CHAR(created_at::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date,
       COUNT(*)                             AS order_count,
       COALESCE(SUM(total), 0)             AS revenue
     FROM orders
@@ -88,7 +89,7 @@ export async function onRequest(context) {
       AND created_at <= ${toDt}
       AND (${channelId} = '' OR channel_id = ${channelId})
       AND (${includeDrafts} OR NOT COALESCE(is_quick, false))
-    GROUP BY DATE(created_at AT TIME ZONE 'UTC')
+    GROUP BY 1
     ORDER BY date ASC
   `;
 
