@@ -45,11 +45,13 @@ export function excerpt(body, length = 160) {
 export const formatDate = value => new Date(value).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "numeric", month: "long", year: "numeric" });
 const dateTag = value => `<time datetime="${new Date(value).toISOString()}">${formatDate(value)}</time>`;
 
-// Mỗi cửa hàng có một tông màu riêng, cố định theo slug. [màu chính, màu đậm, màu chữ nền tối]
+// Mỗi cửa hàng có một tông màu tươi riêng, cố định theo slug.
+// [màu chữ/nút (đủ tương phản trên nền sáng), màu tươi trang trí, nền đầu trang từ, đến]
 const THEMES = [
-  ["#9a5b13", "#56300a", "#f2bd6d"], ["#0f766e", "#0a4440", "#5fd6c9"], ["#1d4ed8", "#172c6e", "#93b4ff"],
-  ["#6d28d9", "#3b1578", "#c0a2ff"], ["#be123c", "#6d0a24", "#ff9bb0"], ["#15803d", "#0b4723", "#79d99b"],
-  ["#0e7490", "#084152", "#6fd0ea"], ["#c2410c", "#6e2306", "#ffa674"],
+  ["#b45309", "#f59e0b", "#fff1bd", "#ffd3a1"], ["#0f766e", "#14b8a6", "#c6fbee", "#bde5ff"],
+  ["#1d4ed8", "#3b82f6", "#d6e8ff", "#d4d4ff"], ["#7c3aed", "#a78bfa", "#e9e2ff", "#ffd3ec"],
+  ["#d0104c", "#ff5c85", "#ffdbe4", "#ffe4bd"], ["#15803d", "#22c55e", "#d2f9dd", "#fff6b8"],
+  ["#0e7490", "#06b6d4", "#c9f7fd", "#e0fbb4"], ["#c2410c", "#fb923c", "#ffe6cc", "#ffd0d6"],
 ];
 export function storeTheme(slug) {
   let hash = 0;
@@ -67,21 +69,21 @@ const avatar = name => `<span class="avatar" aria-hidden="true">${escapeHtml(ini
 
 function layout({ title, description, image, url, slug, content }) {
   const meta = (property, value) => (value ? `<meta property="${property}" content="${escapeHtml(value)}">` : "");
-  const [main, deep, light] = storeTheme(slug);
+  const [main, bright, from, to] = storeTheme(slug);
   return `<!doctype html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="${main}">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="${from}">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
 ${url ? `<link rel="canonical" href="${escapeHtml(url)}">` : ""}
 ${meta("og:type", "article")}${meta("og:title", title)}${meta("og:description", description)}${meta("og:url", url)}${meta("og:image", image)}
 <style>${NOTICE_STYLE}</style>
 </head>
-<body style="--a:${main};--a2:${deep};--al:${light}">
+<body style="--a:${main};--b:${bright};--h1:${from};--h2:${to}">
 ${content}
 </body>
 </html>`;
