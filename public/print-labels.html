@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>In tem — POS</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
+  <link rel="stylesheet" href="/css/app.css"/>
+  <style>
+    .day-btn.active { background:#206bc4; color:#fff; border-color:#206bc4; }
+    #rows tr { cursor:pointer; }
+    #rows tr.picked { background:#eff6ff; }
+    #rows input[type=checkbox] { width:20px; height:20px; }
+    .qty-box { display:inline-flex; gap:4px; align-items:center; }
+    .qty-box input { width:64px; text-align:center; }
+    .pick-bar { position:sticky; bottom:0; z-index:20; background:#fff; border-top:2px solid #206bc4; box-shadow:0 -4px 16px rgba(0,0,0,.08); }
+  </style>
+  <script src="/js/i18n.js"></script>
+</head>
+<body>
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark"></aside>
+
+  <div class="page-wrapper">
+    <div class="page-header">
+      <div class="container-xl">
+        <div class="row align-items-center">
+          <div class="col"><h2 class="page-title">🖨️ In tem</h2></div>
+          <div class="col-auto d-flex gap-2">
+            <button class="btn" id="btn-reload">↻ Tải lại</button>
+            <a href="/print/label-designer.html" target="_blank" class="btn btn-outline-warning">✏️ Thiết kế tem</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-body">
+      <div class="container-xl">
+        <div class="card mb-3">
+          <div class="card-body">
+            <input id="search" type="search" class="form-control form-control-lg" autocomplete="off"
+              placeholder="Gõ tên hoặc mã để lọc — quét mã rồi Enter để chọn (VD: SB14735*3)"/>
+            <div id="hint" class="small mt-1 text-secondary" role="status"></div>
+            <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+              <span class="fw-medium">Mới nhập / mới tạo:</span>
+              <div class="btn-group" id="days">
+                <button type="button" class="btn day-btn active" data-days="0">Tất cả</button>
+                <button type="button" class="btn day-btn" data-days="1">Hôm nay</button>
+                <button type="button" class="btn day-btn" data-days="3">3 ngày</button>
+                <button type="button" class="btn day-btn" data-days="7">7 ngày</button>
+                <button type="button" class="btn day-btn" data-days="30">30 ngày</button>
+              </div>
+              <select id="f-type" class="form-select w-auto" aria-label="Ngành"></select>
+              <select id="f-category" class="form-select w-auto" aria-label="Danh mục"></select>
+              <select id="f-brand" class="form-select w-auto" aria-label="Nhà sản xuất"></select>
+              <label class="form-check mb-0"><input id="f-stock" type="checkbox" class="form-check-input"/><span class="form-check-label">Còn hàng</span></label>
+              <button type="button" class="btn btn-ghost-secondary" id="btn-clear-filter">Bỏ lọc</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header d-flex flex-wrap gap-3 align-items-center">
+            <strong id="count">Đang tải…</strong>
+            <label class="d-flex gap-2 align-items-center ms-auto mb-0">
+              <span>Số tem mỗi mã:</span>
+              <select id="qty-mode" class="form-select w-auto">
+                <option value="auto">Theo số vừa nhập (không lọc ngày: 1 tem)</option>
+                <option value="one">1 tem</option>
+                <option value="stock">Bằng tồn kho</option>
+              </select>
+            </label>
+            <label class="form-check mb-0"><input id="f-picked" type="checkbox" class="form-check-input"/><span class="form-check-label">Chỉ xem mã đã chọn</span></label>
+          </div>
+          <div class="table-responsive">
+            <table class="table card-table table-vcenter">
+              <thead><tr>
+                <th><input type="checkbox" class="form-check-input" id="pick-all" aria-label="Chọn tất cả mã đang lọc"/></th>
+                <th>Mã</th><th>Tên</th><th>Danh mục / NSX</th><th class="text-end">Giá</th>
+                <th class="text-center">Tồn</th><th class="text-center">Vừa nhập</th><th class="text-center">Số tem</th>
+              </tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div id="more" class="card-footer text-secondary small" hidden></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pick-bar py-2">
+      <div class="container-xl d-flex flex-wrap gap-2 align-items-center">
+        <div class="fs-3 fw-bold" id="summary">Chưa chọn mã nào</div>
+        <div class="ms-auto d-flex gap-2">
+          <button class="btn btn-ghost-secondary" id="btn-none" disabled>Bỏ chọn</button>
+          <button class="btn" id="btn-test" disabled>In thử 1 tem</button>
+          <button class="btn btn-primary btn-lg" id="btn-print" disabled>🖨️ In tem</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
+<script type="module" src="/js/label-picker.js?v=20261201d"></script>
+</body>
+</html>

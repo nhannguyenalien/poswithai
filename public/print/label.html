@@ -122,10 +122,10 @@
 <script type="module">
 import { getToken } from "/js/auth.js";
 import { standardTemplate, labelData, renderLabel, fitText } from "/js/label-template.js?v=20261201c";
+import { parseLabelJob } from "/js/label-job.js?v=20261201d";
 
-const params     = new URLSearchParams(location.search);
-const variantIds = (params.get("variant_ids") || "").split(",").filter(Boolean);
-const copies     = parseInt(params.get("copies") || "1");
+const job        = parseLabelJob(location.search, location.hash);   // [{ id, qty }]
+const variantIds = job.map(i => i.id);
 
 const fmtVND = n => new Intl.NumberFormat("vi-VN").format(Math.round(n || 0)) + " đ";
 
@@ -160,8 +160,9 @@ async function load() {
   }
 
   const labels = [];
+  const copies = new Map(job.map(i => [i.id, i.qty]));
   for (const v of selected) {
-    for (let c = 0; c < copies; c++) labels.push(v);
+    for (let c = 0; c < copies.get(v.variant_id); c++) labels.push(v);
   }
   document.getElementById("label-count").textContent = `${labels.length} tem`;
 
@@ -270,39 +271,19 @@ function applySize(size) {
 
 // Dữ liệu in theo mẫu: thông số sản phẩm hiện tại + bản ghi đã chuyển từ POS cũ (nếu có).
 async function loadLabelData(variants, settings) {
-  const get = async path => {
-    const res = await fetch(path, { headers: { Authorization: "Bearer " + getToken() } });
+  const result = new Map();
+  for (let i = 0; i < variants.length; i += 500) {
+    const res = await fetch("/api/labels/data", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + getToken(), "Content-Type": "application/json" },
+      body: JSON.stringify({ variant_ids: variants.slice(i, i + 500).map(v => v.variant_id) }),
+    });
     if (!res.ok) throw new Error(`Không tải được dữ liệu tem (${res.status})`);
-    return res.json();
-  };
-  const details = new Map();
-  await Promise.all([...new Set(variants.map(v => v.product_id))].map(async id => {
-    details.set(id, await get(`/api/products/${id}`));
-  }));
-
-  // Cửa hàng không chuyển dữ liệu cũ thì tra cứu lỗi cũng không chặn việc in.
-  const matches = new Map();
-  await Promise.all(variants.map(async v => {
-    try {
-      const { items } = await get("/api/legacy-products?" + new URLSearchParams({ q: v.sku }));
-      const hit = items.find(i => i.sku === (v.barcode || v.sku)) || items.find(i => i.sku === v.sku);
-      if (hit) matches.set(v.variant_id, hit.id);
-    } catch (err) { console.warn("legacy lookup:", err.message); }
-  }));
-  const payloads = new Map();
-  const ids = [...new Set(matches.values())];
-  for (let i = 0; i < ids.length; i += 100) {
-    try {
-      const { items } = await get("/api/legacy-products?" + new URLSearchParams({ ids: ids.slice(i, i + 100).join(",") }));
-      for (const item of items) payloads.set(item.id, item.payload);
-    } catch (err) { console.warn("legacy lookup:", err.message); }
+    for (const item of (await res.json()).items) {
+      result.set(item.variant_id, labelData({ product: item.product, variant: item.variant, legacy: item.legacy, settings }));
+    }
   }
-
-  return new Map(variants.map(v => {
-    const { product, variants: rows } = details.get(v.product_id);
-    const variant = rows.find(r => r.id === v.variant_id);
-    return [v.variant_id, labelData({ product, variant, legacy: payloads.get(matches.get(v.variant_id)), settings })];
-  }));
+  return result;
 }
 
 function showError(err) {

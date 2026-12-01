@@ -74,6 +74,11 @@
 /js/youtube.js
   Cache-Control: no-cache, max-age=0, must-revalidate
 
+/print-labels
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/print-labels.html
+  Cache-Control: no-cache, max-age=0, must-revalidate
+
 /customers-merge
   Cache-Control: no-cache, max-age=0, must-revalidate
 /customers-merge.html

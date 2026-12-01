@@ -15,6 +15,7 @@ const NAV = [
   { href: "/orders-wholesale.html", icon: "📦", label: "Bán sỉ" },
   { href: "/orders-list.html",      icon: "📜", label: "Danh sách đơn" },
   { href: "/products.html",         icon: "🏷️", label: "Sản phẩm" },
+  { href: "/print-labels.html",     icon: "🖨️", label: "In tem" },
   { href: "/inventory.html",        icon: "🗄️", label: "Kho hàng" },
   { href: "/customers.html",        icon: "👥", label: "Khách hàng" },
   { href: "/categories.html",       icon: "🗂️", label: "Danh mục" },
