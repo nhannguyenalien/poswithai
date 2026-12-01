@@ -122,7 +122,7 @@ async function createTransaction({ request, env }, { tenantId, userId }) {
       stockSql,
       sql`INSERT INTO inventory_transactions (id, tenant_id, product_variant_id, type, quantity, unit_cost, total_cost, reference_type, note, created_by, created_at) VALUES (${id}, ${tenantId}, ${variantId}, ${type}, ${quantity}, ${unitCost}, ${totalCost}, 'manual', ${note}, ${userId}, ${now})`,
       ...(type === "ADJUST" && reason ? [sql`INSERT INTO stock_adjustments (id, tenant_id, inventory_transaction_id, reason, created_at) VALUES (${crypto.randomUUID()}, ${tenantId}, ${id}, ${reason}, ${now})`] : []),
-      sql`UPDATE api_idempotency_keys SET response_status = 201, response_body = jsonb_build_object('transaction_id', ${id}, 'new_qty', (SELECT qty FROM stock_snapshots WHERE product_variant_id = ${variantId} AND tenant_id = ${tenantId})) WHERE tenant_id = ${tenantId} AND operation = 'inventory.create' AND idempotency_key = ${idempotency.key}`,
+      sql`UPDATE api_idempotency_keys SET response_status = 201, response_body = jsonb_build_object('transaction_id', ${id}::text, 'new_qty', (SELECT qty FROM stock_snapshots WHERE product_variant_id = ${variantId} AND tenant_id = ${tenantId})) WHERE tenant_id = ${tenantId} AND operation = 'inventory.create' AND idempotency_key = ${idempotency.key}`,
     ], { isolationLevel: "Serializable" });
     const stockResult = result[1][0];
     return json({ transaction_id: id, new_qty: Number(stockResult.qty) }, 201, { "Idempotency-Key": idempotency.key });
