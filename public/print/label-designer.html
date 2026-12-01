@@ -9,7 +9,7 @@
     .d-toolbar {
       background:#1e293b; padding:8px 16px;
       display:flex; align-items:center; gap:8px; flex-shrink:0;
-      border-bottom:1px solid #334155;
+      border-bottom:1px solid #334155; flex-wrap:wrap;
     }
     .d-toolbar label { color:#94a3b8; font-size:12px; white-space:nowrap; }
     .d-toolbar input, .d-toolbar select {
@@ -25,7 +25,7 @@
     .d-btn-reset  { background:#ef4444; color:#fff; }
     .size-badge   { background:#334155; color:#94a3b8; border-radius:4px; padding:3px 8px; font-size:11px; font-family:monospace; }
 
-    .designer-wrap { display:grid; grid-template-columns:220px 1fr 240px; height:calc(100vh - 57px); overflow:hidden; }
+    .designer-wrap { display:grid; grid-template-columns:220px 1fr 240px; flex:1; min-height:0; overflow:hidden; }
 
     .left-panel { background:#f1f5f9; border-right:1px solid #e2e8f0; display:flex; flex-direction:column; overflow:hidden; }
     .panel-section { border-bottom:1px solid #e2e8f0; }
@@ -56,9 +56,11 @@
     #canvas.drag-over { outline:2px dashed #3b82f6; }
     #canvas::before { content:""; position:absolute; inset:0; background-image:radial-gradient(circle,rgba(0,0,0,.12) 1px,transparent 1px); background-size:calc(var(--scale)*5mm) calc(var(--scale)*5mm); pointer-events:none; }
     .cf { position:absolute; cursor:move; box-sizing:border-box; user-select:none; z-index:2; }
-    .cf-inner { width:100%; height:100%; display:flex; align-items:center; overflow:hidden; border:1.5px dashed transparent; box-sizing:border-box; }
-    .cf:hover .cf-inner { border-color:#93c5fd; }
-    .cf.sel .cf-inner   { border-color:#3b82f6; background:rgba(59,130,246,.04); }
+    .cf-inner { width:100%; height:100%; position:relative; outline:1.5px dashed transparent; outline-offset:-1px; }
+    .cf-content { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none; }
+    .cf-empty { font-size:10px; color:#94a3b8; white-space:nowrap; overflow:hidden; }
+    .cf:hover .cf-inner { outline-color:#93c5fd; }
+    .cf.sel .cf-inner   { outline-color:#3b82f6; background:rgba(59,130,246,.04); }
     .rh { position:absolute; width:8px; height:8px; background:#3b82f6; border:1.5px solid #fff; border-radius:2px; z-index:10; display:none; }
     .cf.sel .rh { display:block; }
     .rh.br { right:-4px; bottom:-4px; cursor:se-resize; }
@@ -86,6 +88,7 @@
     .ov-btns { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
     .ov-btns button { padding:7px 16px; border-radius:6px; border:none; cursor:pointer; font-weight:600; font-size:13px; }
   </style>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@100..900&display=swap"/>
   <script src="/js/i18n.js"></script>
 </head>
 <body style="overflow:hidden">
@@ -97,6 +100,7 @@
     <div class="sep"></div>
     <label>Kích cỡ:</label>
     <select id="size-preset" onchange="applyPreset(this.value)">
+      <option value="85x16">85×16 mm (tem trang sức)</option>
       <option value="80x50">80×50 mm</option>
       <option value="50x30">50×30 mm</option>
       <option value="100x60">100×60 mm</option>
@@ -106,11 +110,21 @@
     <label>R:</label>
     <input id="lw" type="number" value="80" min="20" max="200" onchange="resizeCanvas()" style="width:50px"/>
     <label>mm × C:</label>
-    <input id="lh" type="number" value="50" min="15" max="150" onchange="resizeCanvas()" style="width:50px"/>
+    <input id="lh" type="number" value="50" min="8" max="150" onchange="resizeCanvas()" style="width:50px"/>
     <label>mm</label>
+    <select id="paper" onchange="setPaper(this.value)" title="Khổ giấy khi in">
+      <option value="roll">Cuộn: mỗi tem 1 trang</option>
+      <option value="a4">A4 nhiều tem</option>
+    </select>
+    <div class="sep"></div>
+    <label>Xem:</label>
+    <select id="view" onchange="setView(this.value)">
+      <option value="weight">Hàng cân (có trọng lượng)</option>
+      <option value="piece">Bán theo món</option>
+    </select>
     <div class="sep"></div>
     <label>Zoom:</label>
-    <input id="zoom" type="range" min="2" max="8" value="4" step=".5" oninput="resizeCanvas()" style="width:70px;accent-color:#3b82f6"/>
+    <input id="zoom" type="range" min="2" max="12" value="4" step=".5" oninput="resizeCanvas()" style="width:70px;accent-color:#3b82f6"/>
     <span id="zoom-label" class="size-badge">4×</span>
     <div class="sep"></div>
     <button class="d-btn d-btn-save"   onclick="showSaveDialog()">💾 Lưu mẫu</button>
@@ -212,8 +226,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { getToken } from "/js/auth.js";
+import { standardTemplate, labelData, renderFieldContent, isVisible, fitText, PX_PER_MM } from "/js/label-template.js?v=20261201c";
 
 // ── FIELD DEFINITIONS ─────────────────────────────────────────
 const FIELD_DEFS = [
@@ -232,24 +248,36 @@ const FIELD_DEFS = [
   { type:"shop_phone",     icon:"📞", name:"SĐT cửa hàng",       desc:"Từ cài đặt",         w:40,h:5,  fs:8, bold:false },
   { type:"custom_text",    icon:"✏️", name:"Chữ tuỳ chỉnh",      desc:"Nhập trực tiếp",     w:50,h:5,  fs:10,bold:false,customText:"" },
   { type:"divider",        icon:"─",  name:"Đường kẻ ngang",     desc:"",                   w:70,h:2,  fs:0, bold:false,isDivider:true },
+  { type:"qr",             icon:"▦",  name:"Mã QR",              desc:"Chứa mã sản phẩm",   w:12,h:12, fs:0, bold:false,isQr:true },
+  { type:"weight_total",   icon:"⚖️", name:"KL tổng (KLT)",      desc:"Vàng + hột",         w:15,h:3,  fs:7, bold:false,prefix:"KLT: " },
+  { type:"weight_stone",   icon:"💎", name:"KL hột (H)",         desc:"",                   w:13,h:3,  fs:7, bold:false,prefix:"H: " },
+  { type:"weight_gold",    icon:"🥇", name:"KL vàng (KLV)",      desc:"Tổng trừ hột",       w:25,h:3,  fs:8, bold:true, prefix:"KLV: " },
+  { type:"gold_age",       icon:"％", name:"Hàm lượng (HLV)",    desc:"980...",             w:15,h:3,  fs:7, bold:false,prefix:"HLV: " },
+  { type:"wage",           icon:"💵", name:"Giá công / giá món", desc:"325,000 ₫",          w:27,h:3,  fs:7, bold:false },
+  { type:"shop_address",   icon:"🏠", name:"Địa chỉ cửa hàng",   desc:"Từ cài đặt",         w:29,h:4,  fs:6, bold:false,lines:2 },
+  { type:"producer_line",  icon:"🏭", name:"Dòng NSX",           desc:"NSX + địa chỉ",      w:35,h:3,  fs:6, bold:false },
 ];
 
 const SECTIONS = [
-  { title:"Sản phẩm",    types:["product_name","sku","barcode","price"] },
-  { title:"Vàng / Bạc",  types:["gold_type","net_weight","making_fee"] },
-  { title:"Thương hiệu", types:["brand_name","brand_symbol","brand_standard","brand_address"] },
-  { title:"Cửa hàng",    types:["shop_name","shop_phone"] },
+  { title:"Sản phẩm",    types:["product_name","sku","barcode","qr","price","wage"] },
+  { title:"Vàng / Bạc",  types:["weight_total","weight_stone","weight_gold","gold_age","gold_type","net_weight","making_fee"] },
+  { title:"Thương hiệu", types:["brand_name","brand_symbol","brand_standard","brand_address","producer_line"] },
+  { title:"Cửa hàng",    types:["shop_name","shop_address","shop_phone"] },
   { title:"Khác",        types:["custom_text","divider"] },
 ];
 
 // ── STATE ─────────────────────────────────────────────────────
-let S = { lw:80, lh:50, scale:4, fields:[], sel:null };
+let S = { lw:85, lh:16, scale:6, fields:[], sel:null, paper:"roll", font:"", flush:true, view:"weight" };
+let _samples = null;
 let nextId = 1;
 let _settings = {};
 let _templates = [];
 const mkId  = () => "f" + (nextId++);
 const mm    = n  => Math.round(n * S.scale);
 const px2mm = n  => n / S.scale;
+const esc   = v  => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+// Phần được lưu cùng một mẫu.
+const snapshot = () => ({ lw:S.lw, lh:S.lh, paper:S.paper, font:S.font, flush:S.flush, fields:S.fields });
 
 // ── INIT ─────────────────────────────────────────────────────
 (async function init() {
@@ -259,20 +287,12 @@ const px2mm = n  => n / S.scale;
   } catch {}
   try { _templates = JSON.parse(_settings.label_templates||"[]"); } catch { _templates=[]; }
   renderTemplatesList();
-  try {
-    if (_settings.label_template) {
-      const t = JSON.parse(_settings.label_template);
-      S.lw=t.lw||80; S.lh=t.lh||50; S.fields=t.fields||[];
-      nextId = S.fields.reduce((m,f)=>Math.max(m,parseInt(f.id.slice(1))+1),1);
-      document.getElementById("lw").value = S.lw;
-      document.getElementById("lh").value = S.lh;
-    }
-  } catch {}
-  if (!S.fields.length) loadDefaultLayout();
+  let saved = null;
+  try { saved = JSON.parse(_settings.label_template || "null"); } catch {}
   buildPalette();
-  resizeCanvas();
-  renderAll();
   setupCanvas();
+  applyTemplateData(saved?.fields?.length ? saved : standardTemplate());
+  document.fonts.ready.then(renderAll);
 })();
 
 // ── TEMPLATE LIST ─────────────────────────────────────────────
@@ -286,15 +306,24 @@ window.loadTemplatesList = async function() {
 
 function renderTemplatesList() {
   const el = document.getElementById("tpl-list");
-  if (!_templates.length) { el.innerHTML='<div class="tpl-empty">Chưa có mẫu nào</div>'; return; }
-  el.innerHTML = _templates.map((t,i) =>
-    '<div class="tpl-item" title="'+t.name+'">' +
-    '<div><div class="tpl-name">'+t.name+'</div><div class="tpl-size">'+t.lw+'×'+t.lh+'mm · '+t.fields.length+' trường</div></div>' +
+  const builtIn = standardTemplate();
+  el.innerHTML = '<div class="tpl-item" title="Mẫu có sẵn, không xoá được">' +
+    '<div style="flex:1"><div class="tpl-name">⭐ '+esc(builtIn.name)+'</div><div class="tpl-size">Mẫu có sẵn</div></div>' +
+    '<button class="tpl-load" onclick="loadStandard()">Tải</button></div>' +
+    _templates.map((t,i) =>
+    '<div class="tpl-item" title="'+esc(t.name)+'">' +
+    '<div style="flex:1"><div class="tpl-name">'+esc(t.name)+'</div><div class="tpl-size">'+esc(t.lw)+'×'+esc(t.lh)+'mm · '+t.fields.length+' trường</div></div>' +
     '<button class="tpl-load" onclick="loadTemplate('+i+')">Tải</button>' +
     '<button class="tpl-del"  onclick="deleteTemplate('+i+')">✕</button>' +
     '</div>'
   ).join("");
 }
+
+window.loadStandard = function() {
+  const t = standardTemplate();
+  applyTemplateData(t);
+  showMsg("✅ Đã tải: "+t.name+" — bấm Lưu mẫu để dùng cho tiệm");
+};
 
 // ── SAVE DIALOG ───────────────────────────────────────────────
 window.showSaveDialog = function() {
@@ -312,13 +341,14 @@ window.saveNamedTemplate = async function(nameOverride) {
 };
 
 async function _doSaveTemplate(name, setDefault=true) {
-  const tpl = { id:crypto.randomUUID(), name, lw:S.lw, lh:S.lh, fields:S.fields, created_at:new Date().toISOString() };
+  const tpl = { id:crypto.randomUUID(), name, ...snapshot(), created_at:new Date().toISOString() };
   const idx = _templates.findIndex(t=>t.name===name);
   if (idx>=0) _templates[idx]=tpl; else _templates.push(tpl);
   const body = { label_templates: JSON.stringify(_templates) };
-  if (setDefault) body.label_template = JSON.stringify({lw:S.lw,lh:S.lh,fields:S.fields});
+  if (setDefault) body.label_template = JSON.stringify(snapshot());
   try {
-    await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+getToken()},body:JSON.stringify(body)});
+    const r = await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+getToken()},body:JSON.stringify(body)});
+    if (!r.ok) throw new Error(r.status);
     _settings.label_templates = body.label_templates;
     renderTemplatesList();
     showMsg("✅ Đã lưu: "+name);
@@ -327,13 +357,7 @@ async function _doSaveTemplate(name, setDefault=true) {
 
 window.loadTemplate = function(idx) {
   const t = _templates[idx]; if (!t) return;
-  S.lw=t.lw||80; S.lh=t.lh||50;
-  S.fields = JSON.parse(JSON.stringify(t.fields));
-  nextId = S.fields.reduce((m,f)=>Math.max(m,parseInt(f.id.slice(1))+1),1);
-  document.getElementById("lw").value=S.lw;
-  document.getElementById("lh").value=S.lh;
-  document.getElementById("size-preset").value=S.lw+"x"+S.lh;
-  resizeCanvas(); renderAll(); S.sel=null; renderProps();
+  applyTemplateData(t);
   showMsg("✅ Đã tải: "+t.name);
 };
 
@@ -351,7 +375,7 @@ window.deleteTemplate = async function(idx) {
 // ── EXPORT / IMPORT FILE ──────────────────────────────────────
 window.exportJSON = function() {
   const name = prompt("Tên file export:", "tem-thiet-ke") || "tem-thiet-ke";
-  const data = { name, lw:S.lw, lh:S.lh, fields:S.fields, version:"1.0" };
+  const data = { name, ...snapshot(), version:"1.0" };
   const blob = new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
   const a = Object.assign(document.createElement("a"),{href:URL.createObjectURL(blob),download:name.replace(/\s+/g,"-")+".json"});
   a.click(); URL.revokeObjectURL(a.href);
@@ -380,7 +404,7 @@ window.importJSON = function(input) {
 
 // ── JSON EDITOR (COPY/PASTE) ──────────────────────────────────
 window.showJsonEditor = function() {
-  const data = { name:"tem", lw:S.lw, lh:S.lh, fields:S.fields, version:"1.0" };
+  const data = { name:"tem", ...snapshot(), version:"1.0" };
   document.getElementById("json-textarea").value = JSON.stringify(data,null,2);
   document.getElementById("json-overlay").classList.add("show");
 };
@@ -417,12 +441,24 @@ window.saveFromJson = function() {
 
 function applyTemplateData(data) {
   S.lw=data.lw||80; S.lh=data.lh||50;
+  S.paper=data.paper||"a4"; S.font=data.font||""; S.flush=!!data.flush;
   S.fields=JSON.parse(JSON.stringify(data.fields));
-  nextId=S.fields.reduce((m,f)=>Math.max(m,parseInt(f.id.slice(1))+1),1);
+  S.sel=null;
+  nextId=S.fields.reduce((m,f)=>Math.max(m,(parseInt(String(f.id).slice(1))||0)+1),1);
+  S.fields.forEach(f=>{ if(!f.id) f.id=mkId(); });
   document.getElementById("lw").value=S.lw;
   document.getElementById("lh").value=S.lh;
-  resizeCanvas(); renderAll(); S.sel=null; renderProps();
+  document.getElementById("paper").value=S.paper;
+  const preset=document.getElementById("size-preset"), size=S.lw+"x"+S.lh;
+  preset.value=[...preset.options].some(o=>o.value===size)?size:"custom";
+  // Phóng to vừa khung thiết kế.
+  const room=(document.querySelector(".canvas-area")?.clientWidth||600)-40;
+  document.getElementById("zoom").value=Math.max(2,Math.min(8,Math.floor(room/S.lw*2)/2));
+  resizeCanvas(); renderProps();
 }
+
+window.setPaper = value => { S.paper=value; };
+window.setView  = value => { S.view=value; S.sel=null; renderAll(); renderProps(); };
 
 // ── PALETTE ───────────────────────────────────────────────────
 function buildPalette() {
@@ -463,6 +499,16 @@ window.applyPreset = function(v) {
 function addField(type,x=5,y=5) {
   const def=FIELD_DEFS.find(d=>d.type===type)||{};
   const f={id:mkId(),type,x:Math.round(x),y:Math.round(y),w:def.w||40,h:def.h||6,fs:def.fs??10,bold:!!def.bold,italic:false,align:"left",customText:def.customText||"",isBarcode:!!def.isBarcode,isDivider:!!def.isDivider};
+  if (def.isQr) f.isQr=true;
+  if (def.prefix) f.prefix=def.prefix;
+  if (def.lines) f.lines=def.lines;
+  if (S.lh<=20) {   // tem nhỏ: chữ và ô nhỏ cho vừa
+    f.w=Math.min(f.w,28);
+    if (!f.isQr) f.h=f.isBarcode?6:f.isDivider?0.5:2.4;
+    if (f.fs>0) f.fs=f.isBarcode?4:5;
+    if (f.isBarcode) f.compact=true;
+    f.y=Math.max(0,Math.min(f.y,Math.floor(S.lh-f.h)));
+  }
   S.fields.push(f); renderAll(); selectField(f.id);
 }
 
@@ -472,36 +518,48 @@ function renderAll() {
   S.fields.forEach(f=>renderField(f));
 }
 
+// Dữ liệu mẫu để xem trước, cùng cách xử lý với lúc in thật.
+function sampleData() {
+  if (_samples) return _samples[S.view];
+  const settings={ shop_name:"Tiệm Vàng ABC", shop_address:"123 Lê Lợi, Quận 1, TP.HCM", shop_phone:"0901 234 567", ...Object.fromEntries(Object.entries(_settings).filter(([,v])=>v)) };
+  _samples={
+    weight: labelData({ settings,
+      product:{ product_type:"gold", name:"Nhẫn trơn nữ 1 chỉ", sku:"NHAN001", brand_name:"PNJ", brand_symbol:"PNJ®", brand_standard:"01:2020/PNJ", brand_address:"170 Phan Đăng Lưu, Phú Nhuận, TP.HCM" },
+      variant:{ sku:"NHAN001", price:325000, gold_gross:1.022, gold_stone:0, gold_type_purity:98, gold_type_name:"Vàng 98", gold_net:1.022, gold_making_fee:325000 } }),
+    piece: labelData({ settings,
+      product:{ product_type:"silver", name:"Bông bạc SB14735", sku:"SB14735" },
+      variant:{ sku:"SB14735", price:271000 } }),
+  };
+  return _samples[S.view];
+}
+
 function renderField(f) {
   const c=document.getElementById("canvas");
   let el=c.querySelector("#"+f.id);
+  const data=sampleData();
+  if (!isVisible(f,data)) { el?.remove(); return; }
   if (!el) {
     el=document.createElement("div"); el.id=f.id; el.className="cf";
-    el.innerHTML='<div class="cf-inner" id="cfi-'+f.id+'"></div><div class="rh br" data-fid="'+f.id+'"></div>';
+    el.innerHTML='<div class="cf-inner"></div><div class="rh br" data-fid="'+esc(f.id)+'"></div>';
     el.addEventListener("mousedown",onFieldMousedown);
     el.querySelector(".rh").addEventListener("mousedown",onResizeMousedown);
     c.appendChild(el);
   }
   el.className="cf"+(S.sel===f.id?" sel":"");
   el.style.left=mm(f.x)+"px"; el.style.top=mm(f.y)+"px";
-  el.style.width=mm(f.w)+"px"; el.style.height=mm(f.h)+"px";
+  el.style.width=mm(f.w)+"px"; el.style.height=Math.max(6,mm(f.h))+"px";
 
   const inner=el.querySelector(".cf-inner");
-  if (f.isDivider) {
-    inner.innerHTML='<div style="width:100%;height:1px;background:#000;margin:auto;"></div>';
-  } else if (f.isBarcode) {
-    inner.innerHTML='<svg id="bc-'+f.id+'" style="width:100%;height:100%;display:block;"></svg>';
-    try { JsBarcode("#bc-"+f.id,"SAMPLE123",{format:"CODE128",width:1.4,height:mm(f.h)-6,displayValue:f.fs>0,fontSize:Math.max(6,mm(f.fs/3.78)),margin:1}); } catch {}
+  const content=renderFieldContent(f,data,snapshot(),{ JsBarcode:window.JsBarcode, qrcode:window.qrcode });
+  if (content) {
+    const wrap=document.createElement("div"); wrap.className="cf-content"; wrap.setAttribute("translate","no");
+    wrap.style.transform="scale("+(S.scale/PX_PER_MM)+")";
+    wrap.append(content); inner.replaceChildren(wrap); fitText(wrap);
   } else {
-    const sample=f.customText||sampleValue(f.type);
-    inner.style.cssText="font-size:"+Math.max(7,mm(f.fs/3.78))+"px;font-weight:"+(f.bold?"bold":"normal")+";font-style:"+(f.italic?"italic":"normal")+";justify-content:"+(f.align==="center"?"center":f.align==="right"?"flex-end":"flex-start")+";padding:0 2px;width:100%;";
-    inner.innerHTML='<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#1e293b;">'+sample+'</span>';
+    const empty=document.createElement("div"); empty.className="cf-empty";
+    empty.textContent=FIELD_DEFS.find(d=>d.type===f.type)?.name||f.type;
+    inner.replaceChildren(empty);
   }
-}
-
-function sampleValue(type) {
-  const m={product_name:"Nhẫn trơn nữ 1 chỉ",sku:"NHAN001",price:"8.350.000 đ",gold_type:"SJC 99.99",net_weight:"1.000 chỉ",making_fee:"500.000 đ",brand_name:"PNJ",brand_symbol:"PNJ®",brand_standard:"TCCS 01:2020",brand_address:"123 Lê Lợi, Q1, TP.HCM",shop_name:_settings.shop_name||"Tiệm Vàng ABC",shop_phone:_settings.shop_phone||"0901 234 567",custom_text:"Văn bản tuỳ chỉnh"};
-  return m[type]||type;
 }
 
 function selectField(id) { S.sel=id; renderAll(); renderProps(); }
@@ -516,12 +574,17 @@ function renderProps() {
     <div class="ps"><div class="ps-title">📍 Vị trí & Kích thước</div>
       <div class="pr"><label>X (mm)</label><input type="number" value="${f.x}" step=".5" min="0" oninput="setProp('x',+this.value)"/></div>
       <div class="pr"><label>Y (mm)</label><input type="number" value="${f.y}" step=".5" min="0" oninput="setProp('y',+this.value)"/></div>
-      <div class="pr"><label>Rộng</label><input type="number" value="${f.w}" step="1" min="5" oninput="setProp('w',+this.value)"/> mm</div>
-      <div class="pr"><label>Cao</label><input type="number" value="${f.h}" step=".5" min="2" oninput="setProp('h',+this.value)"/> mm</div>
+      <div class="pr"><label>Rộng</label><input type="number" value="${f.w}" step=".5" min="3" oninput="setProp('w',+this.value)"/> mm</div>
+      <div class="pr"><label>Cao</label><input type="number" value="${f.h}" step=".1" min=".5" oninput="setProp('h',+this.value)"/> mm</div>
+      <div class="pr"><label>Hiện khi</label><select onchange="setProp('when',this.value)">
+        <option value="" ${!f.when?"selected":""}>Luôn hiện</option>
+        <option value="weight" ${f.when==="weight"?"selected":""}>Hàng có trọng lượng</option>
+        <option value="piece" ${f.when==="piece"?"selected":""}>Bán theo món</option>
+      </select></div>
     </div>
-    ${!f.isBarcode&&!f.isDivider?`
+    ${!f.isBarcode&&!f.isDivider&&!f.isQr?`
     <div class="ps"><div class="ps-title">✏️ Văn bản</div>
-      <div class="pr"><label>Cỡ chữ</label><input type="number" value="${f.fs}" step=".5" min="5" max="36" oninput="setProp('fs',+this.value)"/> pt</div>
+      <div class="pr"><label>Cỡ chữ</label><input type="number" value="${f.fs}" step=".1" min="3" max="36" oninput="setProp('fs',+this.value)"/> pt</div>
       <div class="pr"><label>Định dạng</label>
         <div class="btn-grp">
           <button class="bg-btn ${f.bold?"on":""}"   onclick="toggleProp('bold')"><b>B</b></button>
@@ -535,16 +598,24 @@ function renderProps() {
           <button class="bg-btn ${f.align==="right"?"on":""}"  onclick="setAlign('right')">➡</button>
         </div>
       </div>
-      ${f.type==="custom_text"?'<div class="pr"><label>Nội dung</label><input type="text" value="'+(f.customText||"")+'" placeholder="Nhập văn bản..." oninput="setProp(\'customText\',this.value)" style="flex:1"/></div>':""}
+      ${f.type==="custom_text"
+        ?'<div class="pr"><label>Nội dung</label><input type="text" value="'+esc(f.customText)+'" placeholder="Nhập văn bản..." oninput="setProp(\'customText\',this.value)" style="flex:1"/></div>'
+        :'<div class="pr"><label>Chữ đầu</label><input type="text" value="'+esc(f.prefix)+'" placeholder="VD: KLT: " oninput="setProp(\'prefix\',this.value)" style="flex:1"/></div>'}
     </div>`:f.isBarcode?`
     <div class="ps"><div class="ps-title">▌▌ Mã vạch</div>
       <div class="pr"><label>Cao vạch</label><input type="number" value="${f.h}" step="1" min="8" oninput="setProp('h',+this.value)"/> mm</div>
-      <div class="pr"><label>Số dưới</label><button class="bg-btn ${f.fs>0?"on":""}" onclick="setProp('fs',${f.fs>0?0:7})">${f.fs>0?"Hiện":"Ẩn"}</button></div>
+      <div class="pr"><label>Số dưới</label><button class="bg-btn ${f.fs>0?"on":""}" onclick="setProp('fs',${f.fs>0?0:f.compact?4:7});renderProps()">${f.fs>0?"Hiện":"Ẩn"}</button></div>
     </div>`:""}
     <button class="del-field-btn" onclick="deleteSelected()">🗑 Xóa trường này</button>`;
 }
 
-window.setProp    = function(k,v) { const f=S.fields.find(f=>f.id===S.sel); if(f){f[k]=v;renderField(f);} };
+window.setProp    = function(k,v) {
+  const f=S.fields.find(f=>f.id===S.sel); if(!f) return;
+  f[k]=v;
+  if (f.isQr && (k==="w"||k==="h")) f.w=f.h=v;
+  if (k==="when" && v) { S.view=v; document.getElementById("view").value=v; renderAll(); } else renderField(f);
+};
+window.renderProps = () => renderProps();
 window.toggleProp = function(k)   { const f=S.fields.find(f=>f.id===S.sel); if(f){f[k]=!f[k];renderField(f);renderProps();} };
 window.setAlign   = function(a)   { const f=S.fields.find(f=>f.id===S.sel); if(f){f.align=a;renderField(f);renderProps();} };
 window.deleteSelected = function(){ if(!S.sel)return; S.fields=S.fields.filter(f=>f.id!==S.sel); S.sel=null; renderAll(); renderProps(); };
@@ -566,7 +637,7 @@ function onResizeMousedown(e) {
   const fid=e.currentTarget.dataset.fid; const f=S.fields.find(f=>f.id===fid); if (!f) return;
   selectField(fid);
   const sx=e.clientX,sy=e.clientY,ow=f.w,oh=f.h;
-  function onMove(e){f.w=Math.max(8,ow+px2mm(e.clientX-sx));f.h=Math.max(2,oh+px2mm(e.clientY-sy));renderField(f);}
+  function onMove(e){f.w=Math.max(3,ow+px2mm(e.clientX-sx));f.h=f.isQr?f.w:Math.max(.5,oh+px2mm(e.clientY-sy));renderField(f);}
   function onUp(){document.removeEventListener("mousemove",onMove);document.removeEventListener("mouseup",onUp);}
   document.addEventListener("mousemove",onMove); document.addEventListener("mouseup",onUp);
 }
@@ -587,7 +658,7 @@ function setupCanvas() {
 
 // ── KEYBOARD ─────────────────────────────────────────────────
 document.addEventListener("keydown",e=>{
-  if (e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA") return;
+  if (["INPUT","TEXTAREA","SELECT"].includes(e.target.tagName)) return;
   if (!S.sel) return;
   if (e.key==="Delete"||e.key==="Backspace"){deleteSelected();return;}
   const f=S.fields.find(f=>f.id===S.sel); if (!f) return;
@@ -606,22 +677,9 @@ document.addEventListener("keydown",e=>{
 
 // ── RESET ─────────────────────────────────────────────────────
 window.resetTemplate = function() {
-  if (!confirm("Đặt lại về mặc định? Thiết kế hiện tại sẽ mất.")) return;
-  S.fields=[]; S.sel=null; S.lw=80; S.lh=50;
-  document.getElementById("lw").value=80; document.getElementById("lh").value=50;
-  document.getElementById("size-preset").value="80x50";
-  loadDefaultLayout(); resizeCanvas(); renderAll(); renderProps();
+  if (!confirm("Đặt lại về mẫu chuẩn? Thiết kế hiện tại sẽ mất.")) return;
+  applyTemplateData(standardTemplate());
 };
-
-function loadDefaultLayout() {
-  S.fields=[]; nextId=1;
-  addField("product_name",3,3);
-  addField("sku",3,12);
-  addField("price",3,19);
-  addField("barcode",3,27,{w:55,h:16});
-  addField("shop_name",3,45,{fs:7});
-  S.sel=null;
-}
 
 function showMsg(msg) {
   const el=document.getElementById("save-msg"); el.textContent=msg;

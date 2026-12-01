@@ -70,7 +70,27 @@
 
     /* Copy count badge */
     .copy-label { font-size: 7pt; color: #999; }
+
+    /* Templates (standard tag and the shop's own) */
+    #sheet { display: none; }
+    body.template-mode .page-wrap { display: none; }
+    body.template-mode #sheet { display: flex; flex-wrap: wrap; gap: 4mm; }
+    body.roll-mode #sheet { display: block; }
+    #sheet .tpl-label { flex-shrink: 0; page-break-inside: avoid; }
+    #sheet.bordered .tpl-label { border: 1px solid #000; }
+    @media screen {
+      body.template-mode #sheet { max-width: 210mm; margin: 20px auto; padding: 10mm; background: #fff; }
+      body.roll-mode #sheet { zoom: 1.8; width: max-content; padding: 0; margin: 16px auto; background: none; }
+      body.roll-mode #sheet .tpl-label { margin: 8px; outline: 1px dashed #999; }
+    }
+    @media print {
+      body.roll-mode { margin: 0; padding: 0; }
+      body.roll-mode #sheet .tpl-label { break-after: page; }
+      body.roll-mode #sheet .tpl-label:last-child { break-after: auto; }
+    }
   </style>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@100..900&display=swap"/>
+  <style id="paper"></style>
   <script src="/js/i18n.js"></script>
 </head>
 <body>
@@ -79,9 +99,9 @@
   <button class="btn-print" onclick="window.print()">🖨️ In tem</button>
   <span id="label-size" style="font-size:12px">Chọn kích cỡ:</span>
   <select id="size-select" onchange="changeSize(this.value)" style="padding:4px 8px; border-radius:4px;">
-    <option value="90x50" selected>90×50mm (chuẩn)</option>
-    <option value="70x40">70×40mm (nhỏ)</option>
-    <option value="50x30">50×30mm (mini)</option>
+    <option value="90x50">A4 · 90×50mm</option>
+    <option value="70x40">A4 · 70×40mm</option>
+    <option value="50x30">A4 · 50×30mm</option>
   </select>
   <a href="/print/label-designer.html" target="_blank" class="btn-print" style="background:#3b82f6; text-decoration:none; padding:5px 12px; border-radius:4px; font-weight:bold; color:#fff; font-size:12px;">✏️ Thiết kế</a>
   <button class="btn-close" onclick="window.close()">✕ Đóng</button>
@@ -94,10 +114,14 @@
   </div>
 </div>
 
-<!-- JsBarcode CDN -->
+<div id="sheet" translate="no"></div>
+
+<!-- JsBarcode + QR -->
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="module">
 import { getToken } from "/js/auth.js";
+import { standardTemplate, labelData, renderLabel, fitText } from "/js/label-template.js?v=20261201c";
 
 const params     = new URLSearchParams(location.search);
 const variantIds = (params.get("variant_ids") || "").split(",").filter(Boolean);
@@ -118,8 +142,9 @@ async function load() {
   const settings  = settingsRes.settings || {};
   const shopName  = settings.shop_name  || "Cửa hàng";
   const shopPhone = settings.shop_phone || "";
-  let template    = null;
-  try { if (settings.label_template) template = JSON.parse(settings.label_template); } catch {}
+  const parse = (value, fallback) => { try { return JSON.parse(value) || fallback; } catch { return fallback; } };
+  const shopDefault = parse(settings.label_template, null);
+  const savedList   = parse(settings.label_templates, []);
 
   // Load stock data
   const stockRes = await fetch("/api/inventory/stock", {
@@ -140,64 +165,52 @@ async function load() {
   }
   document.getElementById("label-count").textContent = `${labels.length} tem`;
 
-  // ── Nếu có template đã thiết kế → dùng template ──────
-  if (template && template.fields && template.fields.length) {
-    const SCALE_PRINT = 3.78; // px/mm at 96dpi
+  // Danh sách mẫu: mẫu mặc định của tiệm → các mẫu đã lưu → mẫu chuẩn → khổ A4 cơ bản.
+  const templates = new Map();
+  if (shopDefault?.fields?.length) templates.set("default", { ...shopDefault, name: "Mẫu mặc định của tiệm" });
+  savedList.filter(t => t?.fields?.length).forEach((t, i) => templates.set(`saved:${i}`, t));
+  templates.set("standard", standardTemplate());
+  const select = document.getElementById("size-select");
+  [...templates].reverse().forEach(([value, t]) => select.prepend(new Option(t.name, value)));
+  select.value = templates.has("default") ? "default" : "standard";
 
-    function getFieldValue(v, f) {
-      const m = {
-        product_name: v.product_name,
-        sku:          v.sku,
-        barcode:      v.barcode || v.sku,
-        price:        new Intl.NumberFormat("vi-VN").format(v.price || 0) + " đ",
-        gold_type:    v.gold_type_name || "",
-        net_weight:   v.gold_net ? v.gold_net + " chỉ" : v.silver_net ? v.silver_net + " g" : "",
-        making_fee:   v.gold_making_fee ? new Intl.NumberFormat("vi-VN").format(v.gold_making_fee) + " đ" : "",
-        shop_name:    settings.shop_name  || "",
-        shop_phone:   settings.shop_phone || "",
-        custom_text:  f.customText || "",
-      };
-      return m[f.type] || "";
+  let dataRequest = null;
+  let generation = 0;
+  async function render(value) {
+    const current = ++generation;
+    const template = templates.get(value);
+    const sheet = document.getElementById("sheet");
+    const paper = document.getElementById("paper");
+    if (!template) {
+      document.body.classList.remove("template-mode", "roll-mode");
+      paper.textContent = "";
+      renderDefault();
+      applySize(value);
+      return;
     }
-
-    const grid = document.getElementById("label-grid");
-    grid.style.display = "flex";
-    grid.style.flexWrap = "wrap";
-    grid.style.gap = "4mm";
-    grid.innerHTML = labels.map((v, idx) => {
-      const lw = template.lw || 80;
-      const lh = template.lh || 50;
-      const wrap = `
-        <div style="position:relative; width:${lw}mm; height:${lh}mm; border:1px solid #000; background:#fff; overflow:hidden; display:inline-block; flex-shrink:0; page-break-inside:avoid;">
-          ${template.fields.map((f, fi) => {
-            if (f.isDivider) {
-              return `<div style="position:absolute; left:${f.x}mm; top:${f.y}mm; width:${f.w}mm; height:1px; background:#000;"></div>`;
-            }
-            if (f.isBarcode) {
-              return `<div style="position:absolute; left:${f.x}mm; top:${f.y}mm; width:${f.w}mm; height:${f.h}mm;"><svg id="bc-${idx}-${fi}" style="width:100%;height:100%;display:block;"></svg></div>`;
-            }
-            const val = getFieldValue(v, f);
-            if (!val) return "";
-            return `<div style="position:absolute; left:${f.x}mm; top:${f.y}mm; width:${f.w}mm; height:${f.h}mm; overflow:hidden; display:flex; align-items:center; justify-content:${f.align==="center"?"center":f.align==="right"?"flex-end":"flex-start"}; padding:0 1mm; font-size:${f.fs}pt; font-weight:${f.bold?"bold":"normal"}; font-style:${f.italic?"italic":"normal"}; box-sizing:border-box; color:#000; font-family:'Times New Roman',Times,serif;">${val}</div>`;
-          }).join("")}
-        </div>`;
-      return wrap;
-    }).join("");
-
-    // Render barcodes
-    labels.forEach((v, idx) => {
-      template.fields.forEach((f, fi) => {
-        if (!f.isBarcode) return;
-        const bv = v.barcode || v.sku || v.variant_id?.slice(0,12);
-        try { JsBarcode(`#bc-${idx}-${fi}`, bv || "000000", { format:"CODE128", width:1.4, height:f.h*SCALE_PRINT-8, displayValue:f.fs>0, fontSize:8, margin:0 }); } catch {}
-      });
-    });
-
-    setTimeout(() => window.print(), 800);
-    return; // skip default layout
+    dataRequest ||= loadLabelData(selected, settings);
+    const data = await dataRequest;
+    if (current !== generation) return;
+    const roll = template.paper === "roll";
+    // Khổ cuộn: mỗi tem một trang đúng bằng kích thước tem.
+    paper.textContent = roll ? `@page{size:${template.lw}mm ${template.lh}mm;margin:0}` : "";
+    document.body.classList.add("template-mode");
+    document.body.classList.toggle("roll-mode", roll);
+    sheet.classList.toggle("bordered", !roll);
+    const libs = { JsBarcode: window.JsBarcode, qrcode: window.qrcode };
+    sheet.replaceChildren(...labels.map(v => renderLabel(template, data.get(v.variant_id), libs)));
+    await document.fonts.ready;
+    if (current === generation) fitText(sheet);
   }
 
+  window.changeSize = value => render(value).catch(showError);
+
+  await render(select.value);
+  setTimeout(() => window.print(), 800);
+
+  function renderDefault() {
   const grid = document.getElementById("label-grid");
+  grid.removeAttribute("style");
   grid.innerHTML = labels.map((v, idx) => {
     const isGold   = v.product_type === "gold";
     const isSilver = v.product_type === "silver";
@@ -244,21 +257,61 @@ async function load() {
     } catch {}
   });
 
-  setTimeout(() => window.print(), 800);
+  }
 }
 
-window.changeSize = function(size) {
+function applySize(size) {
   const [w, h] = size.split("x").map(n => n + "mm");
   document.querySelectorAll(".label").forEach(el => {
     el.style.width  = w;
     el.style.height = h;
   });
-};
+}
 
-load().catch(err => {
+// Dữ liệu in theo mẫu: thông số sản phẩm hiện tại + bản ghi đã chuyển từ POS cũ (nếu có).
+async function loadLabelData(variants, settings) {
+  const get = async path => {
+    const res = await fetch(path, { headers: { Authorization: "Bearer " + getToken() } });
+    if (!res.ok) throw new Error(`Không tải được dữ liệu tem (${res.status})`);
+    return res.json();
+  };
+  const details = new Map();
+  await Promise.all([...new Set(variants.map(v => v.product_id))].map(async id => {
+    details.set(id, await get(`/api/products/${id}`));
+  }));
+
+  // Cửa hàng không chuyển dữ liệu cũ thì tra cứu lỗi cũng không chặn việc in.
+  const matches = new Map();
+  await Promise.all(variants.map(async v => {
+    try {
+      const { items } = await get("/api/legacy-products?" + new URLSearchParams({ q: v.sku }));
+      const hit = items.find(i => i.sku === (v.barcode || v.sku)) || items.find(i => i.sku === v.sku);
+      if (hit) matches.set(v.variant_id, hit.id);
+    } catch (err) { console.warn("legacy lookup:", err.message); }
+  }));
+  const payloads = new Map();
+  const ids = [...new Set(matches.values())];
+  for (let i = 0; i < ids.length; i += 100) {
+    try {
+      const { items } = await get("/api/legacy-products?" + new URLSearchParams({ ids: ids.slice(i, i + 100).join(",") }));
+      for (const item of items) payloads.set(item.id, item.payload);
+    } catch (err) { console.warn("legacy lookup:", err.message); }
+  }
+
+  return new Map(variants.map(v => {
+    const { product, variants: rows } = details.get(v.product_id);
+    const variant = rows.find(r => r.id === v.variant_id);
+    return [v.variant_id, labelData({ product, variant, legacy: payloads.get(matches.get(v.variant_id)), settings })];
+  }));
+}
+
+function showError(err) {
+  document.body.classList.remove("template-mode", "roll-mode");
   document.getElementById("label-grid").textContent = "Lỗi: " + err.message;
   console.error(err);
-});
+}
+
+load().catch(showError);
 </script>
 </body>
 </html>
