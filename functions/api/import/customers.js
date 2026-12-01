@@ -1,5 +1,6 @@
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { requireAuth } from "../../_auth.js";
+import { cleanName } from "../../_customers.js";
 
 export async function onRequest(context) {
   const preflight = handleOptions(context.request);
@@ -32,7 +33,7 @@ export async function onRequest(context) {
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]; const rowNum = i + 1;
     try {
-      const name  = String(row.name||"").trim();
+      const name  = cleanName(row.name);
       const phone = normPhone(row.phone||row.sdt||"");
       const email = String(row.email||"").trim()||null;
       const addr  = String(row.address||"").trim()||null;

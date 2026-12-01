@@ -36,7 +36,7 @@ export async function onRequest(context) {
     LEFT JOIN doc_dossiers h ON h.id = s.dossier_id
     LEFT JOIN LATERAL (
       SELECT x.id, x.name FROM customers x
-      WHERE x.tenant_id = s.tenant_id
+      WHERE x.tenant_id = s.tenant_id AND s.sender_phone <> ''
         AND regexp_replace(regexp_replace(COALESCE(x.phone, ''), '[^0-9]', '', 'g'), '^84', '0') = s.sender_phone
       ORDER BY x.created_at LIMIT 1
     ) m ON true

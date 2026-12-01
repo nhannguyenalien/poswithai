@@ -34,10 +34,12 @@
     <p class="pre-line" id="instructions"></p>
 
     <form id="form" class="card" novalidate><div class="card-body">
+      <div id="who">
       <div class="mb-3"><label class="form-label" for="name">Họ tên / tên đơn vị *</label><input id="name" class="form-control form-control-lg" maxlength="120" autocomplete="name" required/></div>
       <div class="mb-3"><label class="form-label" for="phone">Số điện thoại *</label><input id="phone" class="form-control form-control-lg" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" required/></div>
       <div class="mb-3"><label class="form-label" for="category">Bạn gửi gì?</label><select id="category" class="form-select"></select></div>
-      <div class="mb-3"><label class="form-label" for="note">Ghi chú</label><textarea id="note" class="form-control" rows="2" maxlength="1000" placeholder="VD: mã đơn hàng, nội dung cần cửa hàng xử lý…"></textarea></div>
+      </div>
+      <div class="mb-3" id="note-wrap"><label class="form-label" for="note">Ghi chú</label><textarea id="note" class="form-control" rows="2" maxlength="1000" placeholder="VD: mã đơn hàng, nội dung cần cửa hàng xử lý…"></textarea></div>
       <div class="hp" aria-hidden="true"><label>Website<input id="website" tabindex="-1" autocomplete="off"/></label></div>
 
       <label class="drop mb-2" id="drop" for="files">
@@ -77,6 +79,6 @@
     <div class="d-flex justify-content-between mt-3"><button type="button" class="btn btn-lg" id="c-cancel">Quay lại</button><button type="button" class="btn btn-lg" id="c-again">🔄 Đổi hình khác</button></div>
   </div>
 </dialog>
-<script type="module" src="/js/gui.js?v=20261126c"></script>
+<script type="module" src="/js/gui.js?v=20261130a"></script>
 </body>
 </html>

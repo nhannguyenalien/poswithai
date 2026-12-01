@@ -74,6 +74,16 @@
 /js/youtube.js
   Cache-Control: no-cache, max-age=0, must-revalidate
 
+/customers-merge
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/customers-merge.html
+  Cache-Control: no-cache, max-age=0, must-revalidate
+
+/customers
+  Cache-Control: no-cache, max-age=0, must-revalidate
+/customers.html
+  Cache-Control: no-cache, max-age=0, must-revalidate
+
 /doc-inbox
   Cache-Control: no-cache, max-age=0, must-revalidate
 /doc-inbox.html

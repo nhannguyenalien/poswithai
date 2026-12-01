@@ -237,6 +237,7 @@ import { requireLogin, getToken } from "/js/auth.js";
 import { initSidebar } from "/js/sidebar.js?v=20261127a";
 import { api } from "/js/api.js?v=20261124c";
 import { printGoldOrderReceipt } from "/js/print.js";
+import { attachCustomerSearch, singleFlight } from "/js/customer-search.js?v=20261130d";
 requireLogin();
 initSidebar();
 
@@ -275,20 +276,10 @@ window.updateDueBadge = updateDueBadge;
 const custSearch = $("khach-hang");
 const custAC     = $("cust-ac");
 
-custSearch.addEventListener("input", async function() {
-  $("cust-id").value = ""; // gõ lại coi như huỷ liên kết khách đã chọn, khớp SĐT lúc lưu vẫn tự gắn đúng khách
-  const term = this.value.trim();
-  if (term.length < 2) { custAC.classList.add("d-none"); return; }
-  try {
-    const { customers } = await api.get(`/api/customers?search=${encodeURIComponent(term)}&limit=20`);
-    // Kết quả có thể về trễ sau khi người dùng đã rời ô tìm (VD bấm "+ Mới" mở popup) —
-    // bỏ qua để khỏi đè dropdown lên trên popup đang mở.
-    if (document.activeElement !== custSearch) return;
-    custAC.innerHTML = customers.map(c =>
-      `<div class="ac-item" onclick='selectCustomer("${c.id}", ${JSON.stringify(c.name || "")}, ${JSON.stringify(c.phone || "")}, ${JSON.stringify(c.address || "")})'>${c.name || "(Không tên)"} <span class="text-muted">${c.phone || ""}</span></div>`
-    ).join("") || `<div class="ac-item text-muted">Không tìm thấy</div>`;
-    custAC.classList.remove("d-none");
-  } catch {}
+attachCustomerSearch({
+  input: custSearch, list: custAC,
+  onType: () => { $("cust-id").value = ""; }, // gõ lại coi như huỷ liên kết khách đã chọn, khớp SĐT lúc lưu vẫn tự gắn đúng khách
+  onSelect: c => selectCustomer(c.id, c.name, c.phone, c.address),
 });
 document.addEventListener("click", e => { if (!custSearch.contains(e.target)) custAC.classList.add("d-none"); });
 
@@ -311,20 +302,21 @@ window.openQuickCustomer = function() {
   bootstrap.Modal.getOrCreateInstance($("modal-quick-customer")).show();
 };
 
-window.saveQuickCustomer = async function() {
+window.saveQuickCustomer = singleFlight(document.querySelector("#modal-quick-customer .modal-footer .btn-primary"), async function() {
   const name    = $("qc-name").value.trim();
   const phone   = $("qc-phone").value.trim();
   const address = $("qc-address").value.trim();
   if (!name) return alert("Tên là bắt buộc");
   try {
     const c = await api.post("/api/customers", { name, phone, address });
+    if (c.existing) alert(`Khách "${c.name}" đã có sẵn nên không tạo thêm, đã chọn khách này.`);
     selectCustomer(c.id, c.name, c.phone, c.address);
     bootstrap.Modal.getInstance($("modal-quick-customer")).hide();
     $("qc-name").value = ""; $("qc-phone").value = ""; $("qc-address").value = "";
   } catch (err) {
     alert("Lỗi tạo khách: " + err.message);
   }
-};
+});
 
 // ── INIT ────────────────────────────────────────────────
 const params  = new URLSearchParams(location.search);

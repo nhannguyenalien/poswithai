@@ -20,6 +20,7 @@
           <div class="col"><h2 class="page-title">Khách hàng</h2></div>
           <div class="col-auto">
             <div class="btn-list">
+              <a class="btn" href="/customers-merge.html">🧩 Gộp khách trùng</a>
               <button id="btn-sync-support-data" class="btn" onclick="syncSupportData()">Đồng bộ dữ liệu bot</button>
               <button class="btn btn-primary" onclick="openAddModal()">+ Thêm khách</button>
             </div>
@@ -168,6 +169,9 @@
   import { requireLogin } from "/js/auth.js";
   import { initSidebar } from "/js/sidebar.js?v=20261127a";
   import { api } from "/js/api.js?v=20261124c";
+  import { openCustomerLink } from "/js/customer-link.js?v=20261130c";
+  window.openCustomerLink = openCustomerLink;
+  import { singleFlight } from "/js/customer-search.js?v=20261130d";
 
   requireLogin();
   initSidebar();
@@ -200,7 +204,8 @@
               <button class="btn btn-sm btn-ghost-secondary" onclick='copySupportLink(${JSON.stringify(c.support_chat_url)})'>Sao chép</button>
             </div>` : `<span class="text-muted">Chưa có</span>`}
           </td>
-          <td class="text-end">
+          <td class="text-end text-nowrap">
+            <button class="btn btn-sm btn-primary me-1" onclick='openCustomerLink(${JSON.stringify(c.id)})'>📎 Link gửi file</button>
             <a class="btn btn-sm btn-ghost-secondary me-1" href="/documents.html?customer_id=${encodeURIComponent(c.id)}&customer_name=${encodeURIComponent(c.name)}">📁 Tài liệu</a>
             <button class="btn btn-sm btn-ghost-secondary me-1" onclick='openHistory("${c.id}", "${c.name}")'>Lịch sử</button>
             <button class="btn btn-sm btn-ghost-secondary" onclick='openEditModal(${JSON.stringify(c)})'>Sửa</button>
@@ -314,7 +319,7 @@
     new bootstrap.Modal(document.getElementById("modal-customer")).show();
   };
 
-  window.saveCustomer = async function() {
+  window.saveCustomer = singleFlight(document.querySelector("#modal-customer .modal-footer .btn-primary"), async function() {
     const id      = document.getElementById("c-id").value;
     const isBiz   = document.getElementById("c-type-business").checked;
     const body  = {
@@ -334,11 +339,19 @@
     if (isBiz && !body.tax_code) return alert("Mã số thuế là bắt buộc với khách doanh nghiệp");
     try {
       if (id) await api.put(`/api/customers/${id}`, body);
-      else    await api.post("/api/customers", body);
+      else {
+        const created = await api.post("/api/customers", body);
+        // Cùng tên + số điện thoại đã có: hỏi trước khi tạo thêm một khách trùng.
+        if (created.existing) {
+          if (confirm(`Đã có khách "${created.name}"${created.phone ? ` (${created.phone})` : ""} nên chưa tạo thêm.\n\nBấm OK nếu đây là người KHÁC và vẫn muốn tạo mới.`)) {
+            await api.post("/api/customers", { ...body, allow_duplicate: true });
+          }
+        }
+      }
       bootstrap.Modal.getInstance(document.getElementById("modal-customer")).hide();
       loadCustomers();
     } catch (err) { alert(err.message); }
-  };
+  });
 
   window.copySupportLink = async function(link) {
     try {

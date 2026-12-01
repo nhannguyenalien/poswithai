@@ -3,6 +3,7 @@ import { requireLogin, getAuthHeaders } from "./auth.js";
 import { initSidebar } from "./sidebar.js?v=20261127a";
 import { CATEGORY_LABELS, REF_TYPE_LABELS, formatSize } from "./documents-format.js?v=20261126a";
 import { drawQr, printQrSheet } from "./qr.js?v=20261126a";
+import { openCustomerPicker } from "./customer-link.js?v=20261130c";
 
 requireLogin();
 initSidebar();
@@ -93,11 +94,12 @@ function card(item) {
   return h("div", { class: "card mb-3" }, h("div", { class: "card-body" },
     h("div", { class: "d-flex flex-wrap justify-content-between gap-2" },
       h("div", {},
-        h("div", { class: "h3 mb-1" }, item.sender_name, " ", h("a", { href: `tel:${item.sender_phone}`, class: "fs-4 fw-normal ms-1" }, item.sender_phone)),
+        h("div", { class: "h3 mb-1" }, item.sender_name, " ", item.sender_phone ? h("a", { href: `tel:${item.sender_phone}`, class: "fs-4 fw-normal ms-1" }, item.sender_phone) : null),
         h("div", { class: "text-secondary" }, `${item.code} • ${LABELS[item.category] || item.category} • ${fmtDate(item.created_at)}`)),
       h("span", { class: `badge bg-${color}-lt align-self-start` }, label)),
     item.note ? h("div", { class: "mt-2", style: "white-space:pre-line" }, item.note) : null,
-    item.status === "new" && item.match_name ? h("div", { class: "mt-2" }, h("span", { class: "badge bg-blue-lt" }, `Trùng SĐT với khách: ${item.match_name}`)) : null,
+    item.status === "new" && item.customer_id ? h("div", { class: "mt-2" }, h("span", { class: "badge bg-green-lt" }, `Gửi qua link riêng: ${item.customer_name}`)) : null,
+    item.status === "new" && !item.customer_id && item.match_name ? h("div", { class: "mt-2" }, h("span", { class: "badge bg-blue-lt" }, `Trùng SĐT với khách: ${item.match_name}`)) : null,
     item.status === "filed" ? h("div", { class: "mt-2" }, "Khách: ", item.customer_name || "—", item.dossier_id ? [" • Hồ sơ: ", h("a", { href: `/documents.html?dossier=${encodeURIComponent(item.dossier_id)}` }, `${item.dossier_code} — ${item.dossier_name}`)] : " • Lưu lẻ (không vào hồ sơ)") : null,
     item.status === "rejected" && item.review_note ? h("div", { class: "mt-2 text-danger" }, `Lý do: ${item.review_note}`) : null,
     h("div", { class: "d-flex flex-wrap gap-3 mt-3" }, tiles.length ? tiles : h("span", { class: "text-secondary" }, "Không còn file")),
@@ -181,6 +183,7 @@ function openAccept(item, files) {
   $("a-msg").textContent = "";
   $("a-summary").textContent = `${item.code} • ${item.sender_name} • lưu ${files.length}/${item.files.length} file${files.length < item.files.length ? " (file bỏ chọn sẽ bị đánh dấu không lưu)" : ""}`;
   $("a-customers").replaceChildren(
+    item.customer_id ? customerRadio("current", `${item.customer_name} (khách của phiếu này)`, true) :
     item.match_id ? customerRadio("match", `${item.match_name} (trùng số điện thoại)`, true) : customerRadio("create", `Tạo khách mới: ${item.sender_name} — ${item.sender_phone}`, true),
     customerRadio("other", "Chọn khách khác", false),
     customerRadio("none", "Không gắn khách hàng", false));
@@ -237,6 +240,7 @@ async function saveLink(body, message) {
   try { await showLink((await api.post("/api/doc-shop-link", body)).link); if (message) say(message, "success"); }
   catch (error) { fail(error); if (state.link) $("link-enabled").checked = state.link.enabled; }
 }
+$("btn-customer-link").onclick = openCustomerPicker;
 $("btn-link").onclick = () => { $("link-card").hidden = !$("link-card").hidden; };
 $("link-create").onclick = () => saveLink({}, "Đã tạo link công khai");
 $("link-enabled").onchange = () => saveLink({ enabled: $("link-enabled").checked }, $("link-enabled").checked ? "Đã mở nhận file" : "Đã tạm đóng: khách mở link sẽ không gửi được");

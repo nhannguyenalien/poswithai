@@ -3,6 +3,7 @@
 import { getDb, json, errorJson, handleOptions } from "../../../_db.js";
 import { requireAuth } from "../../../_auth.js";
 import { ensureCustomerSupportLink, syncCustomerSupportContext } from "../../../_support-chat.js";
+import { cleanName, phoneDigits } from "../../../_customers.js";
 
 export async function onRequest(context) {
   const preflight = handleOptions(context.request);
@@ -105,8 +106,13 @@ async function createOrder({ request, env }, { tenantId, userId }) {
     customerRow = rows[0] || null;
   }
   if (!customerRow) {
+    // So số điện thoại theo chữ số (bỏ dấu cách, đầu +84); nhiều khách cùng số thì lấy khách trùng tên, rồi khách cũ nhất.
     const existing = await sql`
-      SELECT id, name, support_chat_url FROM customers WHERE tenant_id = ${tenantId} AND phone = ${sdt} LIMIT 1
+      SELECT id, name, support_chat_url FROM customers
+      WHERE tenant_id = ${tenantId} AND ${phoneDigits(sdt)} <> ''
+        AND regexp_replace(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), '^84([0-9]{9})$', '0\\1') = ${phoneDigits(sdt)}
+      ORDER BY (lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g'))) = lower(${cleanName(customer_name)})) DESC, created_at
+      LIMIT 1
     `;
     if (existing.length) {
       customerRow = existing[0];
@@ -114,7 +120,7 @@ async function createOrder({ request, env }, { tenantId, userId }) {
       const newCustomerId = crypto.randomUUID();
       await sql`
         INSERT INTO customers (id, tenant_id, name, phone, address, created_at, updated_at)
-        VALUES (${newCustomerId}, ${tenantId}, ${customer_name || null}, ${sdt}, ${customer_address || null}, ${now}, ${now})
+        VALUES (${newCustomerId}, ${tenantId}, ${cleanName(customer_name) || null}, ${sdt}, ${customer_address || null}, ${now}, ${now})
       `;
       customerRow = { id: newCustomerId, name: customer_name, support_chat_url: null };
     }

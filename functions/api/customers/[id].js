@@ -2,6 +2,7 @@ import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { requireAuth, requirePermission } from "../../_auth.js";
 import { validateUuid, validationError } from "../../_validation.js";
 import { syncCustomerSupportContext } from "../../_support-chat.js";
+import { cleanName } from "../../_customers.js";
 
 export async function onRequest(context) {
   const preflight = handleOptions(context.request);
@@ -43,9 +44,10 @@ async function updateCustomer({ request, env }, { tenantId }, id) {
   try { body = await request.json(); } catch { return errorJson("Body không hợp lệ", 400); }
 
   const {
-    name, phone, email, id_card, address, is_business, tax_code,
+    phone, email, id_card, address, is_business, tax_code,
     dob, id_issue_date, bank_name, bank_account,
   } = body;
+  const name = cleanName(body.name);
   const sql = getDb(env);
   const now = new Date().toISOString();
 

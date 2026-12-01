@@ -1,4 +1,5 @@
 // Trang công khai: khách điền thông tin, chọn file và gửi cho cửa hàng (không cần đăng nhập).
+// Với link riêng của khách (#k.…) thì đã biết khách là ai: chỉ chọn file rồi gửi.
 import { CATEGORY_LABELS, formatSize } from "./documents-format.js?v=20261126a";
 import { compressImage, isCompressible } from "./image-compress.js?v=20261123d";
 
@@ -27,7 +28,14 @@ async function load() {
     $("files").accept = [...data.allowed_extensions, "heic", "heif"].map(e => `.${e}`).join(",");
     for (const key of CUSTOMER_CATEGORIES) if (data.categories.includes(key)) $("category").append(new Option(LABELS[key], key));
     $("camera-wrap").hidden = !matchMedia("(pointer: coarse)").matches;
-    try { $("name").value = localStorage.getItem("gui_name") || ""; $("phone").value = localStorage.getItem("gui_phone") || ""; } catch { /* trình duyệt chặn storage */ }
+    if (data.customer_name) {
+      $("who").hidden = true;
+      $("title").textContent = `Xin chào ${data.customer_name} 👋`;
+      $("instructions").textContent = "Chọn file hoặc chụp ảnh giấy tờ, rồi bấm Gửi.";
+      $("picked").after($("note-wrap"));            // chọn file là việc chính, ghi chú để sau
+    } else {
+      try { $("name").value = localStorage.getItem("gui_name") || ""; $("phone").value = localStorage.getItem("gui_phone") || ""; } catch { /* trình duyệt chặn storage */ }
+    }
     show("ready");
     if (data.turnstile_site_key) startTurnstile(data.turnstile_site_key);
   } catch { $("err-msg").textContent = "Không kết nối được. Vui lòng kiểm tra mạng và tải lại trang."; show("error"); }
@@ -167,17 +175,18 @@ function askCaptcha() {
 $("form").addEventListener("submit", async event => {
   event.preventDefault();
   if (busy) return;
+  const personal = !!info.customer_name;
   const name = $("name").value.trim(), phone = $("phone").value.trim();
-  if (name.length < 2) return problem("Vui lòng nhập họ tên", "name");
-  if (phone.replace(/\D/g, "").length < 9) return problem("Vui lòng nhập số điện thoại hợp lệ", "phone");
+  if (!personal && name.length < 2) return problem("Vui lòng nhập họ tên", "name");
+  if (!personal && phone.replace(/\D/g, "").length < 9) return problem("Vui lòng nhập số điện thoại hợp lệ", "phone");
   if (!picked.length) return problem("Vui lòng chọn ít nhất 1 file");
   if (picked.reduce((sum, p) => sum + p.file.size, 0) > info.max_total_mb * 1024 * 1024) return problem(`Tổng dung lượng tối đa ${info.max_total_mb} MB. Hãy gửi thành nhiều lần.`);
   busy++; $("submit").disabled = true;          // không cho bấm Gửi hai lần trong lúc chọn hình
   $("msg").textContent = guard.state === "off" || guard.rejected ? "" : "Đang kiểm tra an toàn…";
-  const token = await turnstileToken();
+  const token = personal ? null : await turnstileToken();
   $("msg").textContent = "";
   let pass = null;
-  if (!token) {
+  if (!token && !personal) {
     // Turnstile đang chờ khách đánh dấu vào ô thì nhắc khách; chỉ khi nó hỏng / quá lâu mới chuyển sang bấm hình.
     if (guard.interactive && guard.state !== "failed" && !guard.rejected) {
       busy--; $("submit").disabled = false;
@@ -187,13 +196,14 @@ $("form").addEventListener("submit", async event => {
     pass = await askCaptcha();
   }
   busy--; $("submit").disabled = false;
-  if (!token && !pass) return;
+  if (!token && !pass && !personal) return;
   const body = new FormData();
-  if (token) body.set("cf-turnstile-response", token); else body.set("captcha", pass);
-  body.set("name", name); body.set("phone", phone); body.set("category", $("category").value); body.set("note", $("note").value);
+  if (token) body.set("cf-turnstile-response", token); else if (pass) body.set("captcha", pass);
+  if (!personal) { body.set("name", name); body.set("phone", phone); body.set("category", $("category").value); }
+  body.set("note", $("note").value);
   body.set("website", $("website").value);
   for (const item of picked) body.append("file", item.file);
-  try { localStorage.setItem("gui_name", name); localStorage.setItem("gui_phone", phone); } catch { /* bỏ qua */ }
+  if (!personal) try { localStorage.setItem("gui_name", name); localStorage.setItem("gui_phone", phone); } catch { /* bỏ qua */ }
   $("submit").disabled = true; $("submit").textContent = "Đang gửi…"; $("msg").textContent = "";
   try {
     const res = await fetch(api, { method: "POST", body });

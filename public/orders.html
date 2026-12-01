@@ -300,6 +300,7 @@
   import { api } from "/js/api.js?v=20261124c";
   import { localInvoiceDate } from "/js/invoice-date.js";
   import { printReceipt, printPurchaseVoucher } from "/js/print.js";
+  import { attachCustomerSearch, singleFlight } from "/js/customer-search.js?v=20261130d";
 
   requireLogin();
   initSidebar();
@@ -353,15 +354,7 @@
   const custSearch = document.getElementById("cust-search");
   const custAC     = document.getElementById("cust-autocomplete");
 
-  custSearch.addEventListener("input", async function() {
-    const term = this.value.trim();
-    if (term.length < 2) { custAC.classList.add("d-none"); return; }
-    const { customers } = await api.get(`/api/customers?search=${encodeURIComponent(term)}&limit=20`);
-    custAC.innerHTML = customers.map(c =>
-      `<div class="ac-item" onclick='selectCustomer("${c.id}", "${c.name}", "${c.phone || ""}")'>${c.name} <span class="text-muted">${c.phone || ""}</span></div>`
-    ).join("") || `<div class="ac-item text-muted">Không tìm thấy</div>`;
-    custAC.classList.remove("d-none");
-  });
+  attachCustomerSearch({ input: custSearch, list: custAC, onSelect: c => selectCustomer(c.id, c.name, c.phone) });
 
   window.selectCustomer = function(id, name, phone) {
     selectedCustomerId = id;
@@ -411,7 +404,7 @@
     }
   };
 
-  window.saveQuickCustomer = async function() {
+  window.saveQuickCustomer = singleFlight(document.querySelector("#modal-quick-customer .modal-footer .btn-primary"), async function() {
     const isBiz   = document.getElementById("qc-type-business").checked;
     const name    = document.getElementById("qc-name").value.trim();
     const phone   = document.getElementById("qc-phone").value.trim();
@@ -429,6 +422,7 @@
         name, phone, id_card, address, is_business: isBiz, tax_code,
         dob, id_issue_date, bank_name, bank_account,
       });
+      if (c.existing) alert(`Khách "${c.name}" đã có sẵn nên không tạo thêm, đã chọn khách này.`);
       selectCustomer(c.id, c.name, c.phone);
       bootstrap.Modal.getInstance(document.getElementById("modal-quick-customer")).hide();
       document.getElementById("qc-idcard").value = "";
@@ -440,7 +434,7 @@
       document.getElementById("qc-bank-name").value = "";
       document.getElementById("qc-bank-account").value = "";
     } catch (err) { alert(err.message); }
-  };
+  });
 
   document.addEventListener("click", e => {
     if (!custSearch.contains(e.target)) custAC.classList.add("d-none");

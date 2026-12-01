@@ -570,6 +570,7 @@ import { requireLogin } from "/js/auth.js";
   import { initSidebar } from "/js/sidebar.js?v=20261127a";
 import { api } from "/js/api.js?v=20261124c";
 import { printInvoiceA4, openPendingPrintWindow } from "/js/print.js";
+import { attachCustomerSearch, singleFlight } from "/js/customer-search.js?v=20261130d";
 import { roundGold99, normalizeGoldConversion99, parseGoldInput, isGoldConversionValid } from "/js/wholesale-math.js?v=20260924-2";
 
 requireLogin();
@@ -1191,17 +1192,7 @@ window.calcTotal = function() {
 const custSearch = document.getElementById("cust-search");
 const custAC     = document.getElementById("cust-ac");
 
-custSearch.addEventListener("input", async function() {
-  const term = this.value.trim();
-  if (term.length < 2) { custAC.classList.add("d-none"); return; }
-  try {
-    const { customers } = await api.get(`/api/customers?search=${encodeURIComponent(term)}&limit=20`);
-    custAC.innerHTML = customers.map(c =>
-      `<div class="ac-item" onclick='selectCustomer("${c.id}","${c.name}","${c.phone||""}")'>${c.name} <span class="text-muted">${c.phone||""}</span></div>`
-    ).join("") || `<div class="ac-item text-muted">Không tìm thấy</div>`;
-    custAC.classList.remove("d-none");
-  } catch {}
-});
+attachCustomerSearch({ input: custSearch, list: custAC, onSelect: c => selectCustomer(c.id, c.name, c.phone) });
 document.addEventListener("click", e => { if (!custSearch.contains(e.target)) custAC.classList.add("d-none"); });
 
 window.selectCustomer = function(id, name, phone) {
@@ -1348,7 +1339,7 @@ window.lookupQcTaxCode = async function() {
   }
 };
 
-window.saveQuickCustomer = async function() {
+window.saveQuickCustomer = singleFlight(document.querySelector("#modal-quick-customer .modal-footer .btn-primary"), async function() {
   const isBiz    = document.getElementById("qc-type-business").checked;
   const name     = document.getElementById("qc-name").value.trim();
   const phone    = document.getElementById("qc-phone").value.trim();
@@ -1364,7 +1355,9 @@ window.saveQuickCustomer = async function() {
     // Nợ cũ nhập lúc tạo khách (nếu có) — ghi thành bút toán điều chỉnh nợ ngay, để khi
     // selectCustomer() bên dưới tra công nợ thì đã thấy đúng số này, khỏi phải tạo khách
     // xong rồi mới mở "Chi tiết công nợ" nhập lại riêng.
-    if (debtMoney || debtGold) {
+    if (c.existing) {
+      alert(`Khách "${c.name}" đã có sẵn nên không tạo thêm, đã chọn khách này.${debtMoney || debtGold ? " Nợ cũ vừa nhập CHƯA được ghi, hãy kiểm tra công nợ rồi thêm nếu cần." : ""}`);
+    } else if (debtMoney || debtGold) {
       await api.post(`/api/customers/${c.id}/debt`, {
         money_amount: debtMoney, gold_amount_99: debtGold, note: "Nợ cũ nhập lúc tạo khách",
       }).catch(err => alert("Tạo khách thành công nhưng ghi nợ cũ thất bại: " + err.message));
@@ -1380,7 +1373,7 @@ window.saveQuickCustomer = async function() {
     document.getElementById("qc-debt-money").value = "";
     document.getElementById("qc-debt-gold").value = "";
   } catch (err) { alert(err.message); }
-};
+});
 
 // ── SẢN PHẨM AUTOCOMPLETE ────────────────────────────────
 const prodSearch = document.getElementById("prod-search");
