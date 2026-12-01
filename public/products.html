@@ -6,6 +6,10 @@
   <title>Sản phẩm — POS</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
   <link rel="stylesheet" href="/css/app.css"/>
+  <style>
+    #pick-bar { position:fixed; left:0; right:0; bottom:0; z-index:1030; background:#fff; border-top:2px solid #206bc4; box-shadow:0 -4px 16px rgba(0,0,0,.08); }
+    @media (min-width:992px) { #pick-bar { left:15rem; } }
+  </style>
   <script src="/js/i18n.js"></script>
 </head>
 <body>
@@ -54,13 +58,14 @@
             <table class="table card-table table-vcenter">
               <thead>
                 <tr>
+                  <th><input type="checkbox" id="pick-all" class="form-check-input" aria-label="Chọn tất cả sản phẩm đang hiện"/></th>
                   <th>Ảnh</th><th>SKU</th><th>Tên sản phẩm</th><th>Ngành</th>
                   <th class="text-end">Giá</th><th class="text-center">Tồn</th>
                   <th>Trạng thái</th><th></th>
                 </tr>
               </thead>
               <tbody id="product-rows">
-                <tr><td colspan="8" class="text-muted text-center py-4">Đang tải...</td></tr>
+                <tr><td colspan="9" class="text-muted text-center py-4">Đang tải...</td></tr>
               </tbody>
             </table>
           </div>
@@ -356,6 +361,14 @@
   </div>
 </div>
 
+<div id="pick-bar" class="d-none py-2">
+  <div class="container-xl d-flex flex-wrap gap-2 align-items-center justify-content-end">
+    <strong id="pick-count" class="fs-3 me-auto"></strong>
+    <button type="button" class="btn btn-ghost-secondary" id="pick-clear">Bỏ chọn</button>
+    <button type="button" class="btn btn-primary" id="pick-attach">📎 Thêm chứng từ</button>
+  </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
 <script type="module">
 import { requireLogin } from "/js/auth.js";
@@ -363,6 +376,41 @@ import { initSidebar } from "/js/sidebar.js?v=20261201d";
 import { api } from "/js/api.js?v=20261124c";
 import { INDUSTRY_SCHEMAS, getSchema, renderFields, readFields } from "/js/industry-schemas.js";
 import { printSingleLabel, printLabels } from "/js/print.js";
+import { openSources, openAttach } from "/js/product-sources.js?v=20261201f";
+
+window.openSources = openSources;
+
+// ── CHỌN NHIỀU ───────────────────────────────────────────────
+const picked = new Map();   // id → { id, sku, brand }; giữ nguyên khi tìm kiếm khác
+let listed = [];
+
+function showPicked() {
+  const boxes = [...document.querySelectorAll("#product-rows .pick")];
+  for (const box of boxes) box.checked = picked.has(box.dataset.id);
+  const here = boxes.filter(b => b.checked).length;
+  const all = document.getElementById("pick-all");
+  all.checked = boxes.length > 0 && here === boxes.length;
+  all.indeterminate = here > 0 && here < boxes.length;
+  document.getElementById("pick-bar").classList.toggle("d-none", !picked.size);
+  document.getElementById("pick-count").textContent = `Đã chọn ${picked.size} sản phẩm`;
+  document.body.style.paddingBottom = picked.size ? "72px" : "";   // thanh chọn không che dòng cuối
+}
+function pick(id, on) {
+  const p = listed.find(item => item.id === id);
+  if (!on) picked.delete(id);
+  else if (p) picked.set(id, { id, sku: p.sku, brand: p.brand_name });
+}
+document.getElementById("product-rows").addEventListener("change", event => {
+  if (!event.target.classList.contains("pick")) return;
+  pick(event.target.dataset.id, event.target.checked);
+  showPicked();
+});
+document.getElementById("pick-all").addEventListener("change", event => {
+  for (const p of listed) pick(p.id, event.target.checked);
+  showPicked();
+});
+document.getElementById("pick-clear").onclick = () => { picked.clear(); showPicked(); };
+document.getElementById("pick-attach").onclick = () => openAttach([...picked.values()], { onSaved: () => { picked.clear(); showPicked(); } });
 
 requireLogin();
 initSidebar();
@@ -398,12 +446,14 @@ window.loadProducts = async function() {
   const type   = document.getElementById("filter-type").value;
   const status = document.getElementById("filter-status").value;
   const tbody  = document.getElementById("product-rows");
-  tbody.innerHTML = '<tr><td colspan="8" class="text-muted text-center">Đang tải...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="9" class="text-muted text-center">Đang tải...</td></tr>';
   try {
-    const { products } = await api.get("/api/products?" + new URLSearchParams({ search, type, status }));
+    const { products } = await api.get("/api/products?" + new URLSearchParams({ search, type, status, limit: 200 }));
+    listed = products;
     const typeLabel = t => ({gold:"Vàng 🥇",silver:"Bạc 🥈",fashion:"Thời trang",phone:"Điện thoại"})[t] || "Chung";
     tbody.innerHTML = products.length ? products.map(p => `
       <tr>
+        <td><input type="checkbox" class="form-check-input pick" data-id="${p.id}" aria-label="Chọn sản phẩm"/></td>
         <td>${p.primary_image_url ? `<img src="${p.primary_image_url}" alt="" class="rounded" style="width:44px;height:44px;object-fit:cover"/>` : '<div class="rounded bg-secondary-lt d-flex align-items-center justify-content-center" style="width:44px;height:44px">📦</div>'}</td>
         <td class="text-muted">${p.sku}</td>
         <td>${p.name}${p.brand_name ? '<br/><small class="text-muted">'+p.brand_name+'</small>' : ""}</td>
@@ -416,11 +466,14 @@ window.loadProducts = async function() {
           <button class="btn btn-sm btn-ghost-secondary me-1" onclick='openVariantsModal("${p.id}","${p.name}")'>Phiên bản</button>
           <button class="btn btn-sm btn-ghost-info me-1" onclick='openImagesModal("${p.id}","${p.name}")'>📷 Ảnh</button>
           <button class="btn btn-sm btn-ghost-warning me-1" onclick='openLabelModal("${p.id}","${p.name}")'>🏷️ Tem</button>
+          <button class="btn btn-sm btn-ghost-secondary me-1" onclick='openSources("${p.id}")' title="Hóa đơn nhập, nguồn gốc">📎 Hóa đơn</button>
           <button class="btn btn-sm btn-ghost-danger" onclick='toggleStatus("${p.id}","${p.status}")'>${p.status === "active" ? "Ẩn" : "Hiện"}</button>
         </td>
-      </tr>`).join("") : '<tr><td colspan="8" class="text-muted text-center py-4">Chưa có sản phẩm nào</td></tr>';
+      </tr>`).join("") : '<tr><td colspan="9" class="text-muted text-center py-4">Chưa có sản phẩm nào</td></tr>';
+    showPicked();
   } catch (err) {
-    tbody.innerHTML = '<tr><td colspan="7" class="text-danger text-center">' + err.message + "</td></tr>";
+    listed = [];
+    tbody.innerHTML = '<tr><td colspan="9" class="text-danger text-center">' + err.message + "</td></tr>";
   }
 };
 
