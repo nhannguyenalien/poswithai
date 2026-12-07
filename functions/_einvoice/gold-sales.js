@@ -7,7 +7,7 @@ export function salesPayload(document, date) {
   const [y,m,d] = date.split('-');
   return {
     salesInvoice: true, buyerName: buyer.name || 'Khách lẻ', buyerCompany: buyer.company || '',
-    buyerAddress: buyer.address || '', buyerPhone: buyer.phone || '', buyerTaxCode: buyer.taxCode || '',
+    buyerAddress: buyer.address || '', buyerPhone: buyer.phone || '', buyerTaxCode: buyer.taxCode || '', buyerIdCard: buyer.idCard || '',
     arisingDate: `${d}/${m}/${y}`, orderRef: document.number, note: document.input.note || '',
     total: calculated.total, amount: calculated.total, discountAmount: 0,
     amountInWords: soTienBangChu(calculated.total),

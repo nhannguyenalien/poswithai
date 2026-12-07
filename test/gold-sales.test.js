@@ -16,9 +16,11 @@ test('processing charges only fee, reverse derives fee per piece',()=>{
 test('invalid weight, quantities and totals fail before provider call',()=>{
  for(const edit of [{stone:3},{quantity:0},{quantity:1.5},{goldPrice:NaN},{discount:999999999},{mode:'reverse',total:1}]) assert.throws(()=>calculateGoldSale({kind:'retail',items:[{...row,...edit}]}));
 });
-test('pattern 2 payload matches net receipt and omits VAT fields',()=>{
- const payload=salesPayload({number:'GC-1',input:{kind:'processing',items:[row],buyer:{name:'Khách'}}},'2026-11-04');
- const req=buildRequest({pattern:'2',serial:'C26MQP'},payload,'key');assert.equal(req.Total,150000);assert.equal(req.Amount,150000);assert.equal(req.Products[0].ProdQuantity,2);assert.equal(req.Products[0].ProdPrice,75000);assert.ok(!('VATAmount' in req));assert.ok(!('VATRate' in req.Products[0]));assert.equal(req.ArisingDate,'04/11/2026');
+test('pattern 2 payload matches net receipt, omits VAT fields, maps Buyer/CusName and CCCD',()=>{
+ const payload=salesPayload({number:'GC-1',input:{kind:'processing',items:[row],buyer:{name:'Khách',company:'Công ty A',idCard:'279186000001'}}},'2026-11-04');
+ const req=buildRequest({pattern:'2',serial:'C26MQP'},payload,'key');assert.equal(req.Total,150000);assert.equal(req.Amount,150000);assert.equal(req.Products[0].ProdQuantity,2);assert.equal(req.Products[0].ProdPrice,75000);assert.ok(!('VATAmount' in req));assert.ok(!('VATRate' in req.Products[0]));assert.equal(req.ArisingDate,'04/11/2026');assert.equal(req.Buyer,'Khách');assert.equal(req.CusName,'Công ty A');assert.equal(req.CCCD,'279186000001');assert.equal(req.CitizenIdNumber,'279186000001');
+ const noIdReq=buildRequest({pattern:'2',serial:'C26MQP'},salesPayload({number:'GC-2',input:{kind:'processing',items:[row],buyer:{name:'Chị Hạnh'}}},'2026-11-04'),'key2');
+ assert.equal(noIdReq.Buyer,'Chị Hạnh');assert.equal(noIdReq.CusName,'');assert.ok(!('CCCD' in noIdReq));
 });
 test('issue reuses persisted fkey and rejects missing invoice number',async()=>{
  const original=globalThis.fetch;const calls=[];

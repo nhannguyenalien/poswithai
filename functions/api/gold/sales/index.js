@@ -16,7 +16,7 @@ export async function onRequest(context) {
   const input=await context.request.json();
   if(JSON.stringify(input).length>100000)return errorJson('Dữ liệu quá lớn',413);
   const calculation=calculateGoldSale(input);
-  const buyer={};for(const key of ['name','company','address','phone','taxCode'])buyer[key]=String(input.buyer?.[key]||'').trim().slice(0,500);
+  const buyer={};for(const key of ['name','company','address','phone','taxCode','idCard'])buyer[key]=String(input.buyer?.[key]||'').trim().slice(0,500);
   const clean={kind:input.kind,items:calculation.items,buyer,note:String(input.note||'').slice(0,2000),reference:String(input.reference||'').slice(0,200)};
   if(input.preview) {
    const config=await salesConfig(sql,tenant,clean.kind);
