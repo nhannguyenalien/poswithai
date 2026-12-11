@@ -28,3 +28,14 @@ File vào "Khách gửi file" (chờ duyệt) và đã gắn sẵn khách. Khôn
 (đổi secret thì mọi link cũ hỏng), "Đổi link mới" tăng phiên bản lưu ở `settings` (`upload_link_ver:<customer_id>`).
 Cần quyền `documents.write` để lấy link. Giới hạn: 20 lần/giờ mỗi địa chỉ mạng, 50 lần/ngày mỗi khách.
 Ai được chuyển tiếp link cũng gửi được file dưới tên khách đó (chỉ gửi lên, không xem được gì ngoài tên khách).
+
+## Hợp đồng Word và PDF
+
+1. Chạy `scripts/migrate_contracts.sql` sau migration Kho văn bản. Dùng cùng kho object private hiện tại, với prefix `contracts/`.
+2. Build và chạy image từ `services/contract-renderer`. Cấu hình `CONTRACT_RENDERER_SECRET` trên dịch vụ. Chạy mỗi container với tài nguyên giới hạn, cấm kết nối mạng đi ra ở tầng triển khai và cho worker truy cập qua HTTPS. Dịch vụ xử lý một lượt chuyển đổi mỗi container.
+3. Cấu hình `CONTRACT_RENDERER_URL` (URL gốc HTTPS) và cùng giá trị `CONTRACT_RENDERER_SECRET` trong Pages. Cài thêm font mẫu vào image nếu tài liệu cần font ngoài bộ mặc định.
+4. Tạo mẫu Word, thử điền dữ liệu tiếng Việt, kiểm tra PDF với tài liệu thật. Dùng công cụ ký của cửa hàng và khách để kiểm tra thao tác ký tiếp giữ nguyên chữ ký đầu tiên. Nhân viên đối chiếu nội dung và xác nhận đã kiểm tra hai chữ ký trong công cụ PDF trước khi lưu bản hoàn tất.
+
+Mẫu hỗ trợ trường như `{{ten_khach_hang}}` trong nội dung, bảng, đầu trang và chân trang của tệp `.docx`. Hệ thống nhận mẫu đến 5 MB và PDF đến 25 MB. Khi đổi nội dung mẫu, thêm mẫu mới để giữ nguyên bản mẫu của các hợp đồng đã tạo. Link khách hàng cấp theo từng hợp đồng và giữ hiệu lực tới khi cửa hàng thu hồi hoặc cấp link khác.
+
+Sao lưu hai bảng `contract_templates`, `contracts` cùng các object dưới `contracts/` trong bản sao lưu cơ sở dữ liệu và kho object.

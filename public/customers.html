@@ -207,6 +207,7 @@
           <td class="text-end text-nowrap">
             <button class="btn btn-sm btn-primary me-1" onclick='openCustomerLink(${JSON.stringify(c.id)})'>📎 Link gửi file</button>
             <a class="btn btn-sm btn-ghost-secondary me-1" href="/documents.html?customer_id=${encodeURIComponent(c.id)}&customer_name=${encodeURIComponent(c.name)}">📁 Tài liệu</a>
+            <a class="btn btn-sm btn-ghost-secondary me-1" href="/contracts.html?customer_id=${encodeURIComponent(c.id)}">Hợp đồng</a>
             <button class="btn btn-sm btn-ghost-secondary me-1" onclick='openHistory("${c.id}", "${c.name}")'>Lịch sử</button>
             <button class="btn btn-sm btn-ghost-secondary" onclick='openEditModal(${JSON.stringify(c)})'>Sửa</button>
           </td>

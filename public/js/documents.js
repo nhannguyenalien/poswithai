@@ -8,6 +8,11 @@ import { compressImage } from "./image-compress.js?v=20261123d";
 requireLogin();
 initSidebar();
 
+const contractCustomerId = new URLSearchParams(location.search).get("customer_id");
+if (contractCustomerId) {
+  document.getElementById("contracts-tab").href = `/contracts.html?${new URLSearchParams({ customer_id: contractCustomerId })}`;
+}
+
 const $ = id => document.getElementById(id);
 const fmtDate = v => (v ? new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" }) : "");
 
