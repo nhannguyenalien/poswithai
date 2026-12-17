@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Hàng đã thu từ khách</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"/>
+  <link rel="stylesheet" href="/css/app.css"/>
+</head>
+<body>
+  <main class="container-xl py-4">
+    <header class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <h1 class="page-title">Hàng đã thu từ khách</h1>
+      <a href="/orders.html" class="btn btn-outline-secondary">Về bán lẻ</a>
+    </header>
+
+    <form id="filters" class="card card-body mb-3">
+      <div class="row g-2 align-items-end">
+        <div class="col-sm-3">
+          <label for="mode" class="form-label">Lọc theo</label>
+          <select id="mode" class="form-select">
+            <option value="day">Ngày</option>
+            <option value="month">Tháng</option>
+          </select>
+        </div>
+        <div class="col-sm-3" id="day-field">
+          <label for="day" class="form-label">Ngày thu</label>
+          <input id="day" type="date" class="form-control" required/>
+        </div>
+        <div class="col-sm-3" id="month-field" hidden>
+          <label for="month" class="form-label">Tháng thu</label>
+          <input id="month" type="month" pattern="[0-9]{4}-(0[1-9]|1[0-2])" placeholder="YYYY-MM" class="form-control" disabled required/>
+        </div>
+        <div class="col-auto"><button class="btn btn-primary">Xem thống kê</button></div>
+      </div>
+    </form>
+
+    <dl class="row row-cards mb-3">
+      <div class="col-6 col-lg-3"><div class="card card-body"><dt>Số đơn có hàng thu</dt><dd id="receipt-count" class="h2 mb-0">—</dd></div></div>
+      <div class="col-6 col-lg-3"><div class="card card-body"><dt>Số dòng hàng</dt><dd id="item-count" class="h2 mb-0">—</dd></div></div>
+      <div class="col-6 col-lg-3"><div class="card card-body"><dt>Tổng trọng lượng</dt><dd id="weight-total" class="h2 mb-0">—</dd></div></div>
+      <div class="col-6 col-lg-3"><div class="card card-body"><dt>Tổng giá trị thu mua</dt><dd id="amount-total" class="h2 mb-0">—</dd></div></div>
+    </dl>
+
+    <section class="card" aria-label="Chi tiết hàng thu">
+      <p id="status" role="status" class="px-3 pt-3 mb-2"></p>
+      <div class="table-responsive">
+        <table class="table table-vcenter mb-0">
+          <thead><tr>
+            <th>Ngày thu</th><th>Mã đơn</th><th>Khách hàng</th><th>Tên hàng</th>
+            <th class="text-end">Trọng lượng (chỉ)</th><th class="text-end">Đơn giá/chỉ</th>
+            <th class="text-end">Thành tiền</th>
+          </tr></thead>
+          <tbody id="purchases"></tbody>
+        </table>
+      </div>
+      <div class="card-footer d-flex align-items-center justify-content-between">
+        <span id="page-info"></span>
+        <div class="btn-list">
+          <button id="previous" class="btn btn-outline-secondary" disabled>Trang trước</button>
+          <button id="next" class="btn btn-outline-secondary" disabled>Trang sau</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/js/customer-purchases.js"></script>
+</body>
+</html>
