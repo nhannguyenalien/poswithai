@@ -24,7 +24,8 @@
     "migrate_dossier_fields.sql",
     "migrate_doc_public_upload.sql",
     "migrate_store_notices.sql",
-    "migrate_contracts.sql"
+    "migrate_contracts.sql",
+    "migrate_pos_retail_einvoice.sql"
   ],
   "migration_checksums": {
     "migrate_mobile_sessions.sql": "998b0e7ba12bf6dc944f9e815f9f0b401a3125cbe836c78195b69c46aea5ee02",
@@ -44,7 +45,8 @@
     "migrate_dossier_fields.sql": "424b8aa148e10f4e490b40715d86258655c9acff38f2c29adfac57fd420d6356",
     "migrate_doc_public_upload.sql": "f07e92a8f492e17627137ced962a484ba31d7605baa2e6ff46ed5d7a39d45797",
     "migrate_store_notices.sql": "f450364a51114bdf2fcc240b04aa18f0e594a1d2e8ad6c1b35df2cff73ab7776",
-    "migrate_contracts.sql": "07bbb336c6433b88f80496bcccb6872c5f283ae815fbf93f26e9941435a589d0"
+    "migrate_contracts.sql": "07bbb336c6433b88f80496bcccb6872c5f283ae815fbf93f26e9941435a589d0",
+    "migrate_pos_retail_einvoice.sql": "f66048f64863b982f324c4412e5b90625696fff4a8fc6d1e4e98fbfd20c5658b"
   },
   "policy": "Apply in listed order; record checksum and applied_at in schema_migrations. Never run production migrations from an app request."
 }

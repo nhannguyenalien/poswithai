@@ -173,6 +173,7 @@
 import { requireLogin } from "/js/auth.js";
 import { initSidebar } from "/js/sidebar.js?v=20261201d";
 import { api } from "/js/api.js?v=20261124c";
+import { renderRetailEinvoice } from "/js/retail-pos-einvoice-details.js";
 import { printInvoiceA4, printPurchaseVoucher } from "/js/print.js";
 
 requireLogin();
@@ -435,7 +436,18 @@ function renderDetail(data) {
   if (order.order_type === "wholesale" && ["pending", "completed"].includes(order.status)) {
     footerBtns.push(`<button id="delete-wholesale-order" class="btn btn-outline-danger">🗑️ Xóa hóa đơn sỉ</button>`);
   }
-  document.getElementById("d-footer").innerHTML = footerBtns.join("");
+  const footer = document.getElementById("d-footer");
+  footer.innerHTML = footerBtns.join("");
+  if (order.order_type === "retail" && !order.is_quick && Number(order.total) > 0) {
+    const section = document.createElement("section");
+    section.className = "border rounded p-3 mt-3";
+    const heading = document.createElement("h3");
+    heading.className = "h6 mb-3";
+    heading.textContent = "Hóa đơn điện tử";
+    section.append(heading);
+    document.getElementById("d-body").append(section);
+    renderRetailEinvoice(section, order.id);
+  }
   document.getElementById("delete-wholesale-order")?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
     if (!confirm(`Xóa hóa đơn sỉ ${order.order_number}?\n\nHóa đơn sẽ chuyển sang Đã huỷ và hoàn lại hàng đã trừ kho. Lịch sử hóa đơn và thanh toán vẫn được lưu để đối soát; thao tác này không tự hoàn tiền hoặc hủy hóa đơn VAT đã phát hành.`)) return;

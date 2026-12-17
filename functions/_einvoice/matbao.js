@@ -55,7 +55,11 @@ export function buildRequest(config, payload, fkey) {
     CusAddress: payload.buyerAddress || "",
     CusPhone: payload.buyerPhone || "",
     CusTaxCode: payload.buyerTaxCode || "",
-    ...(payload.buyerIdCard ? { CCCD: payload.buyerIdCard, CitizenIdNumber: payload.buyerIdCard } : {}),
+    ...(payload.buyerIdCard ? {
+      CMND: payload.buyerIdCard,
+      CCCD: payload.buyerIdCard,
+      CitizenIdNumber: payload.buyerIdCard,
+    } : {}),
     PaymentMethod: config.paymentMethod || "Tiền mặt/Chuyển khoản",
     ArisingDate: payload.arisingDate, // dd/MM/yyyy
     Total: payload.total,

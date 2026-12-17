@@ -30,6 +30,7 @@ export const BACKUP_TABLES = [
   { name: "item_presets",              tenantFilter: true, pk: "id" },
   { name: "orders",                    tenantFilter: true, pk: "id" },
   { name: "order_items",               parentTable: "orders", parentKey: "order_id", pk: "id" },
+  { name: "pos_retail_einvoices",       parentTable: "orders", parentKey: "order_id", pk: "order_id", optional: true, keepExisting: true },
   { name: "payments",                  tenantFilter: true, pk: "id" },
   { name: "inventory_transactions",    tenantFilter: true, pk: "id" },
   { name: "stock_snapshots",           tenantFilter: true, pk: "product_variant_id" },

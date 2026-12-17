@@ -93,3 +93,6 @@
   Cache-Control: no-cache, max-age=0, must-revalidate
 /doc-inbox.html
   Cache-Control: no-cache, max-age=0, must-revalidate
+
+/js/retail-pos-einvoice-details.js
+  Cache-Control: no-cache, max-age=0, must-revalidate

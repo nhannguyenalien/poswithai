@@ -65,7 +65,7 @@ export async function restoreBackup(sql, tenantId, body) {
     if (!rows.length) continue;
     const cols = Object.keys(rows[0]);
     const payload = t.selfParentCol ? rows.map(row=>({...row,[t.selfParentCol]:null})) : rows;
-    const update = cols.filter(c=>c!==t.pk).map(c=>`${quote(c)}=EXCLUDED.${quote(c)}`).join(',');
+    const update = t.keepExisting ? '' : cols.filter(c=>c!==t.pk).map(c=>`${quote(c)}=EXCLUDED.${quote(c)}`).join(',');
     queries.push(sql(`INSERT INTO ${quote(t.name)} (${cols.map(quote).join(',')}) SELECT ${cols.map(quote).join(',')} FROM json_populate_recordset(NULL::${quote(t.name)}, $1::json) ON CONFLICT (${quote(t.pk)}) ${update ? 'DO UPDATE SET '+update : 'DO NOTHING'}`,[JSON.stringify(payload)]));
   }
   if (body.data.categories?.length) queries.push(sql(`UPDATE categories c SET parent_id=r.parent_id FROM json_populate_recordset(NULL::categories,$1::json) r WHERE c.id=r.id AND c.tenant_id=$2`,[JSON.stringify(body.data.categories),tenantId]));

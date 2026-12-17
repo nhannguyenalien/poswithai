@@ -41,3 +41,28 @@ test('invoice kind selects its own registered series and never falls back for pr
  await assert.rejects(salesConfig(sql,'tenant','processing'),/cách tính thuế/);
  await assert.rejects(salesConfig(sql,'tenant','unknown'),/không hợp lệ/);
 });
+
+test('HVHT processing description is a zero-value line before the per-piece fees', () => {
+ const processingDescription = 'Chi phí gia công theo ĐĐH 01-07, PXK 05c-08, vàng 980, trọng lượng 3 chỉ';
+ const items = [
+  {name:'Vòng tay loại 1 chỉ', quantity:1, gross:1, fee:230000},
+  {name:'Kiềng cổ loại 2 chỉ', quantity:1, gross:2, fee:280000},
+ ];
+ const input = {kind:'processing', processingDescription, items};
+ const payload = salesPayload({number:'GC-279', input}, '2026-12-12');
+ const req = buildRequest({pattern:'2', serial:'C26MQP'}, payload, 'key');
+ assert.equal(req.Amount, 510000);
+ assert.deepEqual(req.Products.map(p => [p.ProdUnit, p.ProdQuantity, p.ProdPrice, p.Amount]), [
+  ['món', 1, 0, 0], ['món', 1, 230000, 230000], ['món', 1, 280000, 280000],
+ ]);
+ assert.equal(req.Products[0].ProdName, processingDescription);
+ assert.equal(salesPayload({input:{...input, kind:'retail'}}, '2026-12-12').products.length, 2);
+});
+
+test('HVHT gold sale preserves fractional chỉ and derives the invoice unit price', () => {
+ const item = {name:'Bông đích vận hoa kiểu mm 5P', quantity:1, gross:0.488, goldAge:'98', mode:'reverse', total:6517632};
+ const payload = salesPayload({input:{kind:'retail', items:[item]}}, '2026-12-12');
+ const [product] = buildRequest({pattern:'2', serial:'C26MQP'}, payload, 'key').Products;
+ assert.deepEqual([product.ProdUnit, product.ProdQuantity, product.ProdPrice, product.Amount, product.Extra],
+  ['chỉ', 0.488, 13355803.279, 6517632, '98']);
+});
