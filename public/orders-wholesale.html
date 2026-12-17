@@ -92,7 +92,7 @@
               </div>
               <div class="card-body">
                 <div class="alert alert-info py-2 d-none" id="quick-mode-note">
-                  Hoá đơn nháp: ẩn khỏi danh sách đơn chính thức, không trừ kho — vẫn lưu công nợ khách hàng.
+                  Hoá đơn nháp ghi công nợ và ghi chú (nếu có) vào sổ nợ của khách. Bấm "Tạo đơn &amp; In A4" để in 1 bản.
                 </div>
                 <label class="form-label">Thêm sản phẩm vào đơn</label>
                 <div class="position-relative mb-1">
@@ -348,7 +348,7 @@
                       📄 Tạo đơn & In A4
                     </button>
                     <button class="btn btn-outline-secondary" id="save-draft-btn" onclick="saveWholesaleDraft()">
-                      💾 Lưu tạm — hoàn thành sau
+                      💾 Lưu nháp
                     </button>
                   </div>
 
@@ -1256,18 +1256,23 @@ window.openCustomerDebtModal = function() {
       <td class="text-end ${o.money_debt !== 0 ? "text-danger fw-bold" : "text-muted"}">${o.money_debt !== 0 ? fmtVND(o.money_debt_direction === "shop_owes" ? -o.money_debt : o.money_debt) : "—"}</td>
       <td class="text-end ${Math.abs(o.gold_debt_99) > 0.0005 ? "text-danger fw-bold" : "text-muted"}">${Math.abs(o.gold_debt_99) > 0.0005 ? parseFloat(o.gold_debt_99).toFixed(3) + " chỉ" : "—"}</td>
       <td>${statusLabel(o.status)}</td>
-      <td><a href="/orders-list.html?open=${o.id}&include_quick=1" target="_blank" class="btn btn-sm btn-ghost-secondary">Xem</a></td>
+      <td><a href="/orders-list.html?open=${o.id}" target="_blank" class="btn btn-sm btn-ghost-secondary">Xem</a></td>
     </tr>`).join("") : `<tr><td colspan="9" class="text-muted text-center py-3">Không có đơn nào góp phần vào công nợ</td></tr>`;
 
   const adjustments = lastDebtData.adjustments || [];
   document.getElementById("debt-adjustment-rows").innerHTML = adjustments.length ? adjustments.map(a => `
     <tr>
       <td class="text-muted">${new Date(a.created_at).toLocaleDateString("vi-VN")}</td>
-      <td>${a.note || "<span class='text-muted'>—</span>"}</td>
+      <td data-debt-note></td>
       <td class="text-end ${a.money_amount !== 0 ? (a.money_amount > 0 ? "text-danger" : "text-success") + " fw-bold" : "text-muted"}">${a.money_amount !== 0 ? fmtVND(a.money_amount) : "—"}</td>
       <td class="text-end ${Math.abs(a.gold_amount_99) > 0.0005 ? (a.gold_amount_99 > 0 ? "text-danger" : "text-success") + " fw-bold" : "text-muted"}">${Math.abs(a.gold_amount_99) > 0.0005 ? parseFloat(a.gold_amount_99).toFixed(3) + " chỉ" : "—"}</td>
       <td><button class="btn btn-sm btn-ghost-danger" onclick="removeDebtAdjustment('${a.id}')">✕</button></td>
     </tr>`).join("") : `<tr><td colspan="5" class="text-muted text-center py-2">Chưa có bút toán nào</td></tr>`;
+
+  document.querySelectorAll("#debt-adjustment-rows [data-debt-note]").forEach((cell, index) => {
+    cell.textContent = adjustments[index].note || "—";
+    cell.classList.toggle("text-muted", !adjustments[index].note);
+  });
 
   // getOrCreateInstance thay vì `new Modal()` — hàm này bị gọi lại để refresh dữ liệu
   // trong lúc modal ĐANG mở (VD sau khi thêm/xoá bút toán nợ, thu nợ vàng), `new
@@ -1565,6 +1570,8 @@ function buildWholesalePayload() {
     }
     payload.invoice_date = invoiceDate.value;
     payload.order_type = "wholesale"; payload.is_quick = isQuickMode;
+    // Hoá đơn nháp chỉ lưu công nợ vào sổ nợ khách, không lưu hoá đơn (xem functions/_draft-debt.js).
+    if (isQuickMode) payload.debt_note_only = true;
   }
 
   return { payload, rawPayAmt, isEditing, subtotal, goldMoneyValue, discount, goldSold99, goldBought99, goldToMoney99, oldMoneyDebt, oldGoldDebt99 };
@@ -1626,15 +1633,12 @@ window.submitOrderConfirmed = async function() {
   await doSubmitOrder(payload, { ...meta, print: true, printWin });
 };
 
-// "Lưu tạm — hoàn thành sau": lưu ngay thành hoá đơn nháp (is_quick=true — ẩn khỏi DS
-// chính, không trừ kho, vẫn lưu công nợ) mà KHÔNG cần hiện modal xác nhận số tiền/nợ hay
-// in hoá đơn ngay — dùng khi đơn còn thiếu thông tin (chưa chốt giá, khách chưa quyết),
-// nhân viên sửa/hoàn tất tiếp sau qua "Danh sách đơn" → "Sửa hoá đơn nháp".
 window.saveWholesaleDraft = async function() {
   const built = buildWholesalePayload();
   if (!built) return;
   const { payload, isEditing } = built;
   payload.is_quick = true;
+  if (!isEditing) payload.debt_note_only = true; // chỉ lưu công nợ, không lưu hoá đơn nháp
   // Không tự ghi nhận thanh toán khi "Lưu tạm", dù ô "Số tiền" đang có sẵn số (mặc định tự
   // điền = tổng toa này) — nếu gửi kèm, /api/payments sẽ tự đánh dấu đơn "completed" ngay
   // khi đã thu đủ, khoá luôn không cho "Sửa hoá đơn nháp" nữa (chỉ sửa được lúc status còn
@@ -1643,13 +1647,35 @@ window.saveWholesaleDraft = async function() {
   await doSubmitOrder(payload, { isEditing, rawPayAmt: 0, print: false, draft: true });
 };
 
+// In 1 bản hoá đơn A4 từ bản nháp KHÔNG được lưu: đưa dữ liệu cho trang in qua localStorage
+// (cùng origin) rồi mở /print/invoice-a4.html?snapshot=<khoá>. Khoá cũ quá 1 ngày được dọn đi.
+function printDraftSnapshot(snapshot, win) {
+  const key = "invoice-snapshot:" + crypto.randomUUID();
+  try {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith("invoice-snapshot:")) continue;
+      try { if (JSON.parse(localStorage.getItem(k)).savedAt < cutoff) localStorage.removeItem(k); }
+      catch { localStorage.removeItem(k); }
+    }
+    localStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), data: snapshot }));
+  } catch {
+    win?.close();
+    alert("Không in được bản nháp: trình duyệt không cho lưu tạm dữ liệu in.");
+    return;
+  }
+  const url = `/print/invoice-a4.html?snapshot=${encodeURIComponent(key)}&type=wholesale`;
+  if (win) win.location.href = url; else window.open(url, "_blank");
+}
+
 async function doSubmitOrder(payload, meta) {
   const { isEditing, rawPayAmt, print, draft, printWin } = meta;
 
   const btn = document.getElementById("submit-order-btn");
   const draftBtn = document.getElementById("save-draft-btn");
   btn.disabled = true; draftBtn.disabled = true;
-  if (draft) draftBtn.textContent = "⏳ Đang lưu tạm...";
+  if (draft) draftBtn.textContent = "⏳ Đang lưu nháp...";
   else btn.textContent = isEditing ? "⏳ Đang cập nhật..." : "⏳ Đang tạo...";
 
   try {
@@ -1672,18 +1698,24 @@ async function doSubmitOrder(payload, meta) {
       ? await api.put(`/api/orders/${editOrderId}`, payload)
       : await api.post("/api/orders", payload);
 
+    // Toa nháp in từ dữ liệu trả về khi không có mã đơn đã lưu.
+    const noOrder = orderRes.saved_as === "debt_note" || orderRes.saved_as === "none";
     const orderId = orderRes.order_id || orderRes.id || editOrderId;
 
     if (isEditing) {
       alert(orderRes.status === "completed"
         ? `✅ Đã cập nhật và hoàn tất hoá đơn ${orderRes.order_number}.`
         : `✅ Đã cập nhật hoá đơn ${orderRes.order_number} (vẫn còn nợ, đơn giữ trạng thái nháp).`);
-      location.href = `/orders-list.html?open=${orderId}&include_quick=1`;
+      location.href = `/orders-list.html?open=${orderId}`;
       return;
     }
 
     // In A4 ngay sau khi tạo — bỏ qua nếu chỉ "Lưu tạm" (đơn còn dở, chưa cần in).
-    if (print) printInvoiceA4(orderId, "wholesale", printWin);
+    if (noOrder) {
+      // Không có đơn đã lưu: in 1 bản từ dữ liệu vừa nhập (server trả print_snapshot).
+      if (print && orderRes.print_snapshot) printDraftSnapshot(orderRes.print_snapshot, printWin);
+      else printWin?.close();
+    } else if (print) printInvoiceA4(orderId, "wholesale", printWin);
 
     const debtMsg = Math.abs(orderRes.gold_debt_99 || 0) > 0.0005
       ? ` Nợ vàng còn lại: ${orderRes.gold_debt_99.toFixed(3)} chỉ.` : "";
@@ -1708,15 +1740,29 @@ async function doSubmitOrder(payload, meta) {
     document.getElementById("gold-price-99").value = "";
     document.getElementById("notes").value = "";
 
-    alert(draft
-      ? `✅ Đã lưu tạm hoá đơn nháp ${orderRes.order_number}. Vào "Danh sách đơn" → "Sửa hoá đơn nháp" để hoàn thành sau.`
-      : `✅ Đã tạo đơn ${orderRes.order_number}.${debtMsg} Cửa sổ in đang mở...`);
+    if (orderRes.saved_as === "none") {
+      alert("ℹ️ Bản nháp tính ra không còn nợ nên không lưu gì." + (print ? " Cửa sổ in 1 bản đang mở..." : ""));
+    } else if (orderRes.saved_as === "debt_note") {
+      const parts = [];
+      if (orderRes.money_debt) parts.push(`${orderRes.money_debt > 0 ? "khách nợ" : "tiệm nợ"} ${fmtVND(Math.abs(orderRes.money_debt))}`);
+      if (Math.abs(orderRes.gold_debt_99 || 0) > 0.0005) {
+        parts.push(`${orderRes.gold_debt_99 > 0 ? "khách nợ" : "tiệm nợ"} vàng 99: ${Math.abs(orderRes.gold_debt_99).toFixed(3)} chỉ`);
+      }
+      const message = parts.length
+        ? `✅ Đã ghi công nợ vào sổ nợ của khách (${parts.join(", ")}).`
+        : "✅ Đã lưu ghi chú vào sổ nợ của khách.";
+      alert(message + (print ? " Cửa sổ in 1 bản đang mở..." : ""));
+    } else {
+      alert(draft
+        ? `✅ Đã lưu tạm hoá đơn nháp ${orderRes.order_number}. Mở chi tiết qua liên kết trong sổ nợ để sửa.`
+        : `✅ Đã tạo đơn ${orderRes.order_number}.${debtMsg} Cửa sổ in đang mở...`);
+    }
   } catch (err) {
     printWin?.close();
     alert("Lỗi: " + err.message);
   } finally {
     btn.disabled = false; btn.textContent = isEditing ? "💾 Cập nhật hoá đơn nháp" : "📄 Tạo đơn & In A4";
-    draftBtn.disabled = false; draftBtn.textContent = "💾 Lưu tạm — hoàn thành sau";
+    draftBtn.disabled = false; draftBtn.textContent = "💾 Lưu nháp";
     pendingOrderPayload = null;
     pendingOrderMeta = null;
   }

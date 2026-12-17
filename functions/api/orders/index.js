@@ -1,3 +1,4 @@
+import { buildDraftDebtNote, buildDraftPrintSnapshot, planDraftDebt } from "../../_draft-debt.js";
 import { isValidInvoiceDate } from "../../../public/js/invoice-date.js";
 import { isGoldConversionValid, isOrderSettled, normalizeGoldConversion99, roundGold99 } from "../../../public/js/wholesale-math.js";
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
@@ -241,6 +242,85 @@ async function createOrder({ request, env }, { tenantId, userId }) {
   // Toa 0đ và không còn nợ vàng là đã tất toán dù không cần tạo payment 0đ.
   // Ngược lại, còn nợ vàng thì vẫn phải để pending dù tiền đã thu đủ.
   const isPaid = isOrderSettled(total, initialPaymentAmount, goldDebt99, goldEpsilon);
+
+  // Toa nháp ghi công nợ hoặc ghi chú vào sổ nợ khách và trả dữ liệu để in A4.
+  if (is_quick && body.debt_note_only === true) {
+    const plan = planDraftDebt({ total, paid: initialPaymentAmount, goldDebt99, settled: isPaid });
+    if (plan.action === "reject") {
+      return errorJson("Số tiền nợ quá lớn để ghi vào sổ nợ", 422, plan.code);
+    }
+    const customers = await sql`
+      SELECT id, name, phone, address, id_card, dob, id_issue_date, bank_name, bank_account,
+             support_chat_url, support_chat_session
+      FROM customers WHERE id = ${customer_id} AND tenant_id = ${tenantId} LIMIT 1
+    `;
+    if (!customers.length) return errorJson("Không tìm thấy khách hàng", 404);
+    const variantIds = items.map(item => item.product_variant_id).filter(Boolean);
+    const variantRows = variantIds.length ? await sql`
+      SELECT pv.id, pv.sku, p.name FROM product_variants pv
+      JOIN products p ON p.id = pv.product_id
+      WHERE pv.id = ANY(${variantIds}) AND pv.tenant_id = ${tenantId}
+    ` : [];
+
+    const noteId = crypto.randomUUID();
+    const noteNow = new Date().toISOString();
+    const snapshot = buildDraftPrintSnapshot({
+      id: noteId, orderNumber: `NHAP-${noteId.slice(0, 8).toUpperCase()}`, customer: customers[0],
+      items, variants: new Map(variantRows.map(row => [row.id, row])),
+      createdAt: invoice_date ? `${invoice_date}T12:00:00.000Z` : noteNow, orderType: order_type,
+      subtotal, discount, total, tradeInTotal: trade_in_total, tradeInDetails: trade_in_details,
+      goldPrice99: gold_price_99, goldSold99: gold_sold_99, goldBought99: gold_bought_99,
+      goldToMoney99: gold_to_money_99, goldDebt99, makingFeeTotal: making_fee_total, notes,
+      oldMoneyDebt: old_money_debt, oldGoldDebt99: old_gold_debt_99,
+      payment: initialPaymentAmount ? { amount: initialPaymentAmount, method: initialPaymentMethod, reference: initialPaymentReference } : null,
+    });
+    const customerNote = typeof notes === "string" ? notes.trim() : "";
+    if (plan.action === "skip" && !customerNote) {
+      return json({ saved: false, saved_as: "none", reason: "NO_DEBT", total, remaining: 0, gold_debt_99: 0, print_snapshot: snapshot });
+    }
+
+    const note = plan.action === "skip" ? customerNote : buildDraftDebtNote({
+      date: invoice_date, subtotal, discount, goldSold99: Number(gold_sold_99), goldBought99: Number(gold_bought_99),
+      goldMoneyValue, goldToMoney99: Number(gold_to_money_99), tradeInTotal: trade_in_total,
+      paid: initialPaymentAmount, moneyDebt: plan.moneyDebt, goldDebt99: plan.goldDebt99, notes,
+    });
+    const noteResponse = {
+      saved: true, saved_as: "debt_note", debt_note_id: noteId, customer_id, note,
+      total, money_debt: plan.moneyDebt, gold_debt_99: plan.goldDebt99, remaining: plan.moneyDebt,
+      print_snapshot: snapshot,
+    };
+    try {
+      await sql.transaction([
+        sql`
+          INSERT INTO api_idempotency_keys
+            (id, tenant_id, operation, idempotency_key, request_hash, created_at, expires_at)
+          VALUES
+            (${crypto.randomUUID()}, ${tenantId}, 'orders.create', ${idempotency.key},
+             ${idempotency.hash}, ${noteNow}, ${new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()})
+        `,
+        sql`
+          INSERT INTO customer_debt_adjustments
+            (id, tenant_id, customer_id, money_amount, gold_amount_99, note, created_by, created_at)
+          VALUES
+            (${noteId}, ${tenantId}, ${customer_id}, ${plan.moneyDebt}, ${plan.goldDebt99}, ${note}, ${userId}, ${noteNow})
+        `,
+        sql`
+          UPDATE api_idempotency_keys
+          SET response_status = 201, response_body = ${JSON.stringify(noteResponse)}::jsonb
+          WHERE tenant_id = ${tenantId} AND operation = 'orders.create' AND idempotency_key = ${idempotency.key}
+        `,
+      ], { isolationLevel: "ReadCommitted" });
+    } catch (err) {
+      if (isIdempotencyUniqueViolation(err)) {
+        return await findIdempotency(sql, tenantId, "orders.create", idempotency.key, idempotency.hash);
+      }
+      console.error("Không thể lưu công nợ từ hoá đơn nháp:", err);
+      return errorJson("Không thể lưu công nợ, vui lòng thử lại", 500, "DEBT_NOTE_CREATE_FAILED");
+    }
+    try { await syncCustomerSupportContext(sql, env, tenantId, customer_id); }
+    catch (err) { console.error("Không đồng bộ được dữ liệu khách sau khi ghi công nợ:", err.message); }
+    return json(noteResponse, 201, { "Idempotency-Key": idempotency.key });
+  }
 
   const orderId = crypto.randomUUID();
   const now = new Date().toISOString();

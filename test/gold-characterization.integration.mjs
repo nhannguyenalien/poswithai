@@ -239,6 +239,83 @@ test("gold-aware order, payment and debt behaviour is frozen", async (t) => {
     assert.deepEqual(await replay.json(), await first.json());
   });
 
+  await t.test("debt_note_only draft saves a ledger entry for debt or a customer note", async () => {
+    const customer_id = await newCustomer("Note");
+    const counts = async () => (await sql`SELECT
+      (SELECT count(*)::int FROM orders WHERE tenant_id = ${tenantId}) orders,
+      (SELECT count(*)::int FROM payments WHERE tenant_id = ${tenantId}) payments,
+      (SELECT count(*)::int FROM customer_debt_adjustments WHERE tenant_id = ${tenantId}) notes`)[0];
+    const before = await counts();
+
+    // Paid in full: no debt, so nothing at all is stored.
+    const none = await createOrder({ is_quick: true, debt_note_only: true, customer_id, items: [goldItem(1000)],
+      initial_payment: { amount: 1000, method: "cash" } });
+    assert.equal(none.status, 200);
+    const noneBody = await none.json();
+    assert.equal(noneBody.saved, false);
+    assert.equal(noneBody.saved_as, "none");
+    assert.equal(noneBody.print_snapshot.remaining, 0);
+    assert.deepEqual(await counts(), before);
+
+    const noteOnlyKey = `char-note-only-${id()}`;
+    const noteOnlyBody = { is_quick: true, debt_note_only: true, customer_id, items: [goldItem(1000)],
+      initial_payment: { amount: 1000, method: "cash" }, notes: "  Giao hàng buổi chiều  " };
+    const noteOnly = await call(ordersHandler, "POST", noteOnlyBody, { key: noteOnlyKey });
+    assert.equal(noteOnly.status, 201);
+    const noteOnlySaved = await noteOnly.json();
+    assert.equal(noteOnlySaved.saved_as, "debt_note");
+    assert.equal(noteOnlySaved.order_id, undefined);
+    const noteOnlyReplay = await call(ordersHandler, "POST", noteOnlyBody, { key: noteOnlyKey });
+    assert.deepEqual(await noteOnlyReplay.json(), noteOnlySaved);
+    const entry = (await sql`SELECT customer_id, money_amount, gold_amount_99, note
+      FROM customer_debt_adjustments WHERE id = ${noteOnlySaved.debt_note_id}`)[0];
+    assert.equal(entry.customer_id, customer_id);
+    assert.equal(Number(entry.money_amount), 0);
+    assert.equal(Number(entry.gold_amount_99), 0);
+    assert.equal(entry.note, "Giao hàng buổi chiều");
+    assert.deepEqual(await counts(), { ...before, notes: before.notes + 1 });
+
+    // Still owing 600: only one ledger note, no order, no items, no payment.
+    const key = `char-note-${id()}`;
+    const body = { is_quick: true, debt_note_only: true, customer_id, items: [goldItem(1000)],
+      initial_payment: { amount: 400, method: "cash" }, notes: "ghi chu thu" };
+    const res = await call(ordersHandler, "POST", body, { key });
+    assert.equal(res.status, 201);
+    const saved = await res.json();
+    assert.equal(saved.saved_as, "debt_note");
+    assert.equal(saved.order_id, undefined);
+    assert.equal(saved.money_debt, 600);
+    const after = await counts();
+    assert.equal(after.orders, before.orders);
+    assert.equal(after.payments, before.payments);
+    assert.equal(after.notes, before.notes + 2);
+    const note = (await sql`SELECT * FROM customer_debt_adjustments WHERE id = ${saved.debt_note_id}`)[0];
+    assert.equal(Number(note.money_amount), 600);
+    assert.equal(note.customer_id, customer_id);
+    assert.match(note.note, /Đã lấy: 1\.000 đ/);
+    assert.match(note.note, /Đã trả: 400 đ/);
+    assert.match(note.note, /Còn nợ: 600 đ/);
+    assert.match(note.note, /ghi chu thu/);
+    // Nothing is stored, yet one copy can still be printed from the returned snapshot.
+    assert.equal(saved.print_snapshot.order.total, 1000);
+    assert.equal(saved.print_snapshot.order.customer_name, "Note");
+    assert.equal(saved.print_snapshot.items.length, 1);
+    assert.equal(saved.print_snapshot.paid_amount, 400);
+    assert.equal(saved.print_snapshot.remaining, 600);
+
+    // The customer's debt now comes from that note alone, and a replay does not double it.
+    const replay = await call(ordersHandler, "POST", body, { key });
+    assert.equal(replay.headers.get("Idempotency-Replayed"), "true");
+    assert.equal((await counts()).notes, before.notes + 1);
+    const debt = await (await call(debtHandler, "GET", undefined, { params: { id: customer_id } })).json();
+    assert.equal(debt.money_debt, 600);
+    assert.equal(debt.orders.length, 0);
+
+    // A draft without a customer still cannot be recorded.
+    const noCustomer = await createOrder({ is_quick: true, debt_note_only: true, items: [goldItem(1000)] });
+    assert.equal(noCustomer.status, 422);
+  });
+
   await t.test("payments settle a pending gold order only once the gold debt is also gone", async () => {
     const created = await (await createOrder({
       order_type: "wholesale", is_quick: true, customer_id: await newCustomer("Pay"),

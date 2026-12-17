@@ -71,7 +71,7 @@ async function toggleDetail(customer, row, btn) {
       for (const o of data.orders) {
         const r = el('tr', null, body);
         const a = el('a', o.order_number, el('td', null, r));
-        a.href = '/orders-list.html?open=' + encodeURIComponent(o.id) + '&include_quick=1'; a.target = '_blank'; a.rel = 'noopener';
+        a.href = '/orders-list.html?open=' + encodeURIComponent(o.id); a.target = '_blank'; a.rel = 'noopener';
         el('td', typeLabel[o.order_type] || o.order_type, r);
         el('td', new Date(o.created_at).toLocaleDateString('vi-VN'), r);
         el('td', money(o.total), r);

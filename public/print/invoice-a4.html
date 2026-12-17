@@ -128,11 +128,34 @@ const params  = new URLSearchParams(location.search);
 const orderId = params.get("order_id");
 const type    = params.get("type") || "retail"; // retail | wholesale
 
+// Bản nháp không lưu (chỉ ghi công nợ) vẫn in được 1 bản: trang Bán sỉ đặt dữ liệu vào
+// localStorage rồi mở trang này với ?snapshot=<khoá>, cùng dạng với GET /api/orders/:id.
+const snapshotKey = params.get("snapshot");
+function escapeNote(value) {
+  const text = document.createElement("span");
+  text.textContent = value;
+  return text.innerHTML;
+}
+function readSnapshot() {
+  if (!/^invoice-snapshot:[a-f0-9-]{36}$/i.test(snapshotKey)) return null;
+  try {
+    const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
+    localStorage.removeItem(snapshotKey);
+    return snapshot?.savedAt > Date.now() - 86400000 ? snapshot.data : null;
+  } catch { return null; }
+}
+
 async function load() {
-  if (!orderId) { document.getElementById("invoice").textContent = "Thiếu order_id"; return; }
+  if (!orderId && !snapshotKey) { document.getElementById("invoice").textContent = "Thiếu order_id"; return; }
+  const snapshot = snapshotKey ? readSnapshot() : null;
+  if (snapshotKey && !snapshot) {
+    document.getElementById("invoice").textContent = "Không tìm thấy dữ liệu bản nháp để in (đã quá hạn hoặc mở ở trình duyệt khác).";
+    return;
+  }
 
   const [orderRes, settingsRes] = await Promise.all([
-    fetch(`/api/orders/${orderId}`, { headers: { Authorization: "Bearer " + getToken() } }).then(r => r.json()),
+    snapshot ? Promise.resolve(snapshot)
+             : fetch(`/api/orders/${orderId}`, { headers: { Authorization: "Bearer " + getToken() } }).then(r => r.json()),
     fetch("/api/settings",          { headers: { Authorization: "Bearer " + getToken() } }).then(r => r.json()).catch(() => ({ settings: {} })),
   ]);
 
@@ -363,7 +386,7 @@ async function load() {
     </div>
 
     <!-- GHI CHÚ -->
-    ${order.notes ? `<div class="notes">📝 Ghi chú: ${order.notes}</div>` : ""}
+    ${order.notes ? `<div class="notes">📝 Ghi chú: ${escapeNote(order.notes)}</div>` : ""}
 
     <!-- CHỮ KÝ -->
     <div class="signatures">
@@ -610,7 +633,7 @@ async function load() {
     </div>
 
     <!-- GHI CHÚ -->
-    ${order.notes ? `<div class="notes">📝 Ghi chú: ${order.notes}</div>` : ""}
+    ${order.notes ? `<div class="notes">📝 Ghi chú: ${escapeNote(order.notes)}</div>` : ""}
     ${type === "wholesale" ? `
       <div class="notes">
         * Hàng hoá đã kiểm tra đúng số lượng, chất lượng trước khi giao.<br/>

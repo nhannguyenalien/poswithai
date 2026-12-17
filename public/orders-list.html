@@ -67,12 +67,6 @@
               <div class="col-md-1 d-flex gap-1">
                 <button class="btn btn-primary btn-sm w-100" onclick="loadOrders()">Lọc</button>
               </div>
-              <div class="col-12">
-                <label class="form-check mb-0">
-                  <input class="form-check-input" type="checkbox" id="f-include-quick" onchange="loadOrders()"/>
-                  <span class="form-check-label small">📝 Hiện cả hoá đơn nháp</span>
-                </label>
-              </div>
             </div>
           </div>
         </div>
@@ -204,7 +198,6 @@ window.loadOrders = async function() {
   if (status) params.set("status", status);
   if (from)   params.set("from", from);
   if (to)     params.set("to", to);
-  if (document.getElementById("f-include-quick").checked) params.set("include_quick", "1");
 
   try {
     const { orders } = await api.get(`/api/orders?${params.toString()}`);
@@ -227,7 +220,7 @@ window.loadOrders = async function() {
         <tr>
           <td class="fw-medium">${o.order_number}</td>
           <td class="text-muted">${fmtDate(o.created_at)}</td>
-          <td>${typeBadge(o.order_type)} ${o.is_quick ? `<span class="badge bg-orange-lt">📝 Nháp</span>` : ""}</td>
+          <td>${typeBadge(o.order_type)}</td>
           <td>${o.customer_name || "<span class='text-muted'>Khách vãng lai</span>"}</td>
           <td class="text-end">${fmtVND(total)}</td>
           <td class="text-end">${fmtVND(paid)}</td>
@@ -572,10 +565,8 @@ window.submitPayment = async function() {
 
 document.getElementById("f-search").addEventListener("keydown", e => { if (e.key === "Enter") loadOrders(); });
 
-// Cho phép mở thẳng chi tiết 1 đơn qua link (VD: từ modal công nợ bên trang bán sỉ) —
-// ?open=<orderId>, kèm &include_quick=1 nếu đơn đó là hoá đơn nháp.
+// Cho phép mở thẳng chi tiết đơn từ liên kết trong sổ nợ.
 const initParams = new URLSearchParams(location.search);
-if (initParams.get("include_quick") === "1") document.getElementById("f-include-quick").checked = true;
 loadOrders().then(() => {
   const openId = initParams.get("open");
   if (openId) openDetail(openId);
