@@ -43,14 +43,16 @@ npm run dev
 5. Vào dashboard
 
 ### 5. Deploy production
-```bash
-wrangler pages secret put DATABASE_URL
-wrangler pages secret put JWT_SECRET
-wrangler pages secret put GOOGLE_CLIENT_ID
-wrangler pages secret put GOOGLE_CLIENT_SECRET
 
-npm run deploy
+Push commit phát hành lên một nhánh của `poswithai`. Đăng nhập Wrangler bằng tài khoản
+có quyền triển khai dự án Pages `pos-app`, rồi chạy:
+
+```bash
+npm run deploy -- <nhánh-trên-GitHub> <SHA-đầy-đủ>
 ```
+
+Lệnh tải mã từ GitHub, kiểm tra SHA ở đầu nhánh, chạy kiểm tra cú pháp và bộ test.
+Lịch sử commit phát hành phải chứa commit đang chạy trên production.
 
 ---
 
