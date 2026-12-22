@@ -15,6 +15,7 @@ import { createToken } from "../functions/_auth.js";
 import { onRequest as ordersHandler } from "../functions/api/orders/index.js";
 import { onRequest as orderHandler } from "../functions/api/orders/[id].js";
 import { onRequest as paymentsHandler } from "../functions/api/payments/index.js";
+import { onRequest as draftAuditHandler } from "../functions/api/customers/[id]/draft-audit.js";
 import { onRequest as debtHandler } from "../functions/api/customers/[id]/debt.js";
 
 async function databaseUrl() {
@@ -58,6 +59,7 @@ test("gold-aware order, payment and debt behaviour is frozen", async (t) => {
   ]);
 
   t.after(async () => {
+    await sql`DELETE FROM activity_logs WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM api_idempotency_keys WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM payments WHERE tenant_id = ${tenantId}`;
     await sql`DELETE FROM inventory_transactions WHERE tenant_id = ${tenantId}`;
@@ -247,7 +249,7 @@ test("gold-aware order, payment and debt behaviour is frozen", async (t) => {
       (SELECT count(*)::int FROM customer_debt_adjustments WHERE tenant_id = ${tenantId}) notes`)[0];
     const before = await counts();
 
-    // Paid in full: no debt, so nothing at all is stored.
+    // Paid in full: audit only, without an order, payment or ledger adjustment.
     const none = await createOrder({ is_quick: true, debt_note_only: true, customer_id, items: [goldItem(1000)],
       initial_payment: { amount: 1000, method: "cash" } });
     assert.equal(none.status, 200);
@@ -255,6 +257,7 @@ test("gold-aware order, payment and debt behaviour is frozen", async (t) => {
     assert.equal(noneBody.saved, false);
     assert.equal(noneBody.saved_as, "none");
     assert.equal(noneBody.print_snapshot.remaining, 0);
+    assert.ok(noneBody.audit_id);
     assert.deepEqual(await counts(), before);
 
     const noteOnlyKey = `char-note-only-${id()}`;
@@ -266,7 +269,17 @@ test("gold-aware order, payment and debt behaviour is frozen", async (t) => {
     assert.equal(noteOnlySaved.saved_as, "debt_note");
     assert.equal(noteOnlySaved.order_id, undefined);
     const noteOnlyReplay = await call(ordersHandler, "POST", noteOnlyBody, { key: noteOnlyKey });
-    assert.deepEqual(await noteOnlyReplay.json(), noteOnlySaved);
+    assert.equal(noteOnlyReplay.headers.get("Idempotency-Replayed"), "true");
+    const replayedNote = await noteOnlyReplay.json();
+    assert.equal(replayedNote.note, noteOnlySaved.note);
+    assert.equal(replayedNote.audit_id, noteOnlySaved.audit_id);
+    assert.equal(replayedNote.print_snapshot.order.order_number, noteOnlySaved.print_snapshot.order.order_number);
+    const audit = await call(draftAuditHandler, "GET", undefined, { params: { id: customer_id } });
+    assert.equal(audit.status, 200);
+    const { entries } = await audit.json();
+    assert.equal(entries.length, 2);
+    assert.deepEqual(new Set(entries.map(entry => entry.id)), new Set([noneBody.audit_id, noteOnlySaved.audit_id]));
+    assert.ok(entries.every(entry => entry.paid_amount === 1000 && entry.money_remaining === 0));
     const entry = (await sql`SELECT customer_id, money_amount, gold_amount_99, note
       FROM customer_debt_adjustments WHERE id = ${noteOnlySaved.debt_note_id}`)[0];
     assert.equal(entry.customer_id, customer_id);
@@ -306,7 +319,7 @@ test("gold-aware order, payment and debt behaviour is frozen", async (t) => {
     // The customer's debt now comes from that note alone, and a replay does not double it.
     const replay = await call(ordersHandler, "POST", body, { key });
     assert.equal(replay.headers.get("Idempotency-Replayed"), "true");
-    assert.equal((await counts()).notes, before.notes + 1);
+    assert.equal((await counts()).notes, before.notes + 2);
     const debt = await (await call(debtHandler, "GET", undefined, { params: { id: customer_id } })).json();
     assert.equal(debt.money_debt, 600);
     assert.equal(debt.orders.length, 0);

@@ -38,6 +38,7 @@ export async function onRequest(context) {
   `;
 
   const summary = { receipt_count: 0, item_count: 0, weight: 0, total_amount: 0 };
+  const weightsByPurity = new Map();
   const rows = [];
   for (const order of orders) {
     const { trade_in_details, trade_in_total, ...receipt } = order;
@@ -47,12 +48,19 @@ export async function onRequest(context) {
     summary.receipt_count++;
     summary.item_count += items.length;
     summary.total_amount += total;
-    summary.weight += items.reduce((sum, item) => sum + item.weight, 0);
+    for (const item of items) {
+      summary.weight += item.weight;
+      const purity = item.gold_purity;
+      weightsByPurity.set(purity, (weightsByPurity.get(purity) ?? 0) + item.weight);
+    }
     if (summary.receipt_count > offset && rows.length < limit) {
       rows.push({ ...receipt, total_amount: total, items });
     }
   }
   summary.weight = Number(summary.weight.toFixed(3));
+  summary.weight_by_gold_purity = [...weightsByPurity]
+    .sort(([left], [right]) => (right ?? -1) - (left ?? -1))
+    .map(([gold_purity, weight]) => ({ gold_purity, weight: Number(weight.toFixed(3)) }));
   return json({ summary, receipts: rows, pagination: pageMeta({
     limit, offset, returned: rows.length, total: summary.receipt_count,
   }) });
@@ -71,11 +79,39 @@ function purchaseItems(value) {
     if (!Number.isFinite(weight) || weight <= 0) return [];
     const unitPrice = Number(item.pricePerUnit);
     const amount = Number(item.amount);
+    const name = typeof item.name === "string" ? item.name.trim() || "Vàng cũ" : "Vàng cũ";
     return [{
-      name: typeof item.name === "string" ? item.name.trim() || "Vàng cũ" : "Vàng cũ",
+      name,
+      gold_purity: goldPurityFromName(name),
       weight,
       unit_price: Number.isFinite(unitPrice) ? unitPrice : 0,
       amount: Number.isFinite(amount) ? amount : 0,
     }];
   });
+}
+
+export function goldPurityFromName(name) {
+  const label = name.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
+  if (/\bnu\s+trang\b/.test(label)) return 98;
+
+  const percent = label.match(/\b(\d+(?:[.,]\d+)?)\s*%/);
+  const karat = label.match(/\b(?:vang[\s-]*)?(\d{1,2})\s*k\b/);
+  const grade = label.match(/\b(?:vang|tuoi(?:\s+vang)?)[\s:-]*(\d+(?:[.,]\d+)?)(?![\d.,])\b(?!\s*(?:chi|luong|gram|cai|mon|g)\b)/)
+    ?? label.match(/^(\d{2,4}(?:[.,]\d+)?)$/)
+    ?? label.match(/\b(9999|999|980|960|750|610|585|417|98|96|75|61|58[.,]5|41[.,]7)$/);
+
+  if (percent) {
+    const value = Number(percent[1].replace(",", "."));
+    return value > 0 && value <= 100 ? value : null;
+  }
+  if (karat) {
+    const value = Number(karat[1]);
+    return value > 0 && value <= 24 ? Number((value * 100 / 24).toFixed(2)) : null;
+  }
+  if (!grade) return null;
+
+  const digits = grade[1];
+  const value = Number(digits.replace(",", "."));
+  if (/^[1-9]\d{2,3}$/.test(digits)) return value / 10 ** (digits.length - 2);
+  return value >= 10 && value <= 100 ? value : null;
 }

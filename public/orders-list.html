@@ -30,6 +30,11 @@
     <div class="page-body">
       <div class="container-xl">
 
+        <section class="card mb-3" id="working-drafts" hidden>
+          <div class="card-header"><h3 class="card-title">Toa đang làm</h3></div>
+          <div class="list-group list-group-flush" id="working-draft-rows"></div>
+        </section>
+
         <!-- Bộ lọc -->
         <div class="card mb-3">
           <div class="card-body filter-bar">
@@ -164,6 +169,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
 <script src="/js/dossier-link.js?v=20261123c"></script>
 <script type="module">
+import { listWorkingDrafts, syncWorkingDraft, workingDraftPrefix, workingDraftRequest } from "/js/wholesale-working-drafts.js?v=20261218-server";
 import { requireLogin } from "/js/auth.js";
 import { initSidebar } from "/js/sidebar.js?v=20261201d";
 import { api } from "/js/api.js?v=20261124c";
@@ -172,6 +178,88 @@ import { printInvoiceA4, printPurchaseVoucher } from "/js/print.js";
 
 requireLogin();
 initSidebar();
+
+let serverDrafts;
+let workingDraftRefresh;
+
+function renderWorkingDrafts() {
+  const section = document.getElementById("working-drafts");
+  const rows = document.getElementById("working-draft-rows");
+  rows.replaceChildren();
+  let drafts;
+  try { drafts = listWorkingDrafts(workingDraftPrefix()); } catch { section.hidden = true; return; }
+  if (serverDrafts) {
+    const merged = new Map(serverDrafts.map(draft => [draft.id, draft]));
+    for (const draft of drafts) {
+      if ((!draft.revision || draft.pending) && !merged.has(draft.id)) merged.set(draft.id, draft);
+    }
+    drafts = [...merged.values()].sort((a, b) => b.savedAt - a.savedAt);
+  }
+  section.hidden = drafts.length === 0;
+  for (const { form, id, savedAt } of drafts) {
+    const row = document.createElement("div");
+    row.className = "list-group-item d-flex align-items-center justify-content-between gap-3";
+    const title = document.createElement("div");
+    title.className = "fw-medium";
+    const count = form.cart.length + form.customItems.length + form.tradeIns.length;
+    title.textContent = `${form.customerName || "Chưa chọn khách"} · ${count} dòng hàng`;
+    const time = document.createElement("div");
+    time.className = "text-muted small";
+    time.textContent = new Date(savedAt).toLocaleString("vi-VN");
+    const details = document.createElement("div");
+    details.append(title, time);
+    const link = document.createElement("a");
+    link.className = "btn btn-outline-primary btn-sm";
+    link.href = `/orders-wholesale.html?working=${encodeURIComponent(id)}`;
+    link.textContent = "Làm tiếp";
+    row.append(details, link);
+    rows.append(row);
+  }
+}
+
+async function refreshWorkingDrafts() {
+  renderWorkingDrafts();
+  if (workingDraftRefresh) return workingDraftRefresh;
+  workingDraftRefresh = (async () => {
+    const prefix = workingDraftPrefix();
+    const { drafts: remote } = await workingDraftRequest();
+    if (prefix !== workingDraftPrefix()) return;
+    const drafts = new Map(remote.map(draft => [draft.id, draft]));
+    serverDrafts = remote;
+    renderWorkingDrafts();
+    for (const draft of listWorkingDrafts(prefix)) {
+      if (draft.revision && !draft.pending) continue;
+      const key = prefix + draft.id;
+      try {
+        const saved = await syncWorkingDraft(prefix, draft.id);
+        if (saved && !saved.pending) drafts.set(draft.id, saved);
+      } catch (error) {
+        if (error.status === 410) {
+          const record = JSON.parse(localStorage.getItem(key));
+          if (record?.form) {
+            if (record?.pending && JSON.stringify(record.form) !== JSON.stringify(record.sending?.form)) {
+              const copy = { form: record.form, savedAt: record.savedAt };
+              localStorage.setItem(prefix + crypto.randomUUID(), JSON.stringify(copy));
+            }
+            localStorage.removeItem(key);
+            drafts.delete(draft.id);
+          }
+        }
+      }
+    }
+    if (prefix === workingDraftPrefix()) {
+      serverDrafts = [...drafts.values()];
+      renderWorkingDrafts();
+    }
+  })().catch(() => {}).finally(() => { workingDraftRefresh = undefined; });
+  return workingDraftRefresh;
+}
+
+void refreshWorkingDrafts();
+window.addEventListener("pageshow", refreshWorkingDrafts);
+window.addEventListener("focus", refreshWorkingDrafts);
+window.addEventListener("online", refreshWorkingDrafts);
+window.addEventListener("storage", renderWorkingDrafts);
 
 const fmtVND  = n => new Intl.NumberFormat("vi-VN").format(Math.round(n || 0)) + " đ";
 const fmtGold = n => Number(n || 0).toFixed(3) + " chỉ";

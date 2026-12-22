@@ -347,9 +347,11 @@
                     <button class="btn btn-primary btn-lg" id="submit-order-btn" onclick="createWholesaleOrder()">
                       📄 Tạo đơn & In A4
                     </button>
-                    <button class="btn btn-outline-secondary" id="save-draft-btn" onclick="saveWholesaleDraft()">
+                    <button class="btn btn-outline-secondary" id="save-draft-btn" style="display:none" onclick="saveWholesaleDraft()">
                       💾 Lưu nháp
                     </button>
+                    <div id="working-draft-status" class="small text-muted" role="status"></div>
+                    <a class="small" href="/orders-list.html">Danh sách toa</a>
                   </div>
 
                 </div>
@@ -567,6 +569,7 @@
 <script type="module">
 import { localInvoiceDate } from "/js/invoice-date.js";
 import { requireLogin } from "/js/auth.js";
+import { isWorkingDraftId, workingDraftPrefix, workingDraftRequest, syncWorkingDraft } from "/js/wholesale-working-drafts.js?v=20261218-server";
   import { initSidebar } from "/js/sidebar.js?v=20261201d";
 import { api } from "/js/api.js?v=20261124c";
 import { printInvoiceA4, openPendingPrintWindow } from "/js/print.js";
@@ -597,6 +600,7 @@ let customItems = []; // mục tuỳ ý (chỉ dùng khi hoá đơn nháp): { na
 
 window.onQuickModeToggle = function(checked) {
   isQuickMode = checked;
+  queueWorkingDraftSave();
   document.getElementById("quick-mode-note").classList.toggle("d-none", !checked);
   document.getElementById("custom-items-section").classList.toggle("d-none", !checked);
   if (!checked) { customItems = []; renderCustomItems(); } // tắt nháp thì dọn sạch, tránh gửi nhầm nếu bật/tắt lại
@@ -718,6 +722,10 @@ window.deleteItemPresetConfirm = async function(kind, i) {
   } catch (err) { alert(err.message); }
 };
 
+const escapeDraftText = text => String(text ?? "").replace(/[&<>"']/g, char => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+})[char]);
+
 function renderCustomItems() {
   const tbody = document.getElementById("custom-items-body");
   if (!customItems.length) {
@@ -731,7 +739,7 @@ function renderCustomItems() {
     return `
     <tr>
       <td><input type="text" class="form-control form-control-sm" placeholder="VD: Nhẫn vàng tuỳ ý"
-            value="${it.name}" oninput="updateCustomItem(${idx}, 'name', this.value)"/></td>
+            value="${escapeDraftText(it.name)}" oninput="updateCustomItem(${idx}, 'name', this.value)"/></td>
       <td><input type="text" inputmode="numeric" min="1" class="form-control form-control-sm"
             value="${it.qty}" oninput="updateCustomItem(${idx}, 'qty', this.value)"/></td>
       <td><input type="text" inputmode="decimal" step="0.001" class="form-control form-control-sm"
@@ -800,9 +808,9 @@ function renderCart() {
   tbody.innerHTML = cart.map((item, idx) => item.isMetal && item.metalType === "gold" ? `
     <tr>
       <td>
-        <div class="fw-medium">${item.name}</div>
+        <div class="fw-medium">${escapeDraftText(item.name)}</div>
         <div class="d-flex align-items-center gap-1 mb-2">
-          <span class="text-muted small">${item.sku}</span>
+          <span class="text-muted small">${escapeDraftText(item.sku)}</span>
           <span class="badge metal-badge bg-warning-lt">🥇 Vàng</span>
         </div>
         <div class="d-flex gap-2 flex-wrap align-items-center">
@@ -849,9 +857,9 @@ function renderCart() {
     </tr>` : item.isMetal ? `
     <tr>
       <td>
-        <div class="fw-medium">${item.name}</div>
+        <div class="fw-medium">${escapeDraftText(item.name)}</div>
         <div class="d-flex align-items-center gap-1 mb-2">
-          <span class="text-muted small">${item.sku}</span>
+          <span class="text-muted small">${escapeDraftText(item.sku)}</span>
           <span class="badge metal-badge bg-secondary-lt">🥈 Bạc</span>
         </div>
         <div class="d-flex gap-2 flex-wrap">
@@ -894,8 +902,8 @@ function renderCart() {
     </tr>` : `
     <tr>
       <td>
-        <div class="fw-medium">${item.name}</div>
-        <div class="text-muted small">${item.sku}</div>
+        <div class="fw-medium">${escapeDraftText(item.name)}</div>
+        <div class="text-muted small">${escapeDraftText(item.sku)}</div>
       </td>
       <td>
         <div class="qty-ctrl">
@@ -980,7 +988,7 @@ function renderTradeIns() {
   tbody.innerHTML = tradeIns.map((t, idx) => `
     <tr>
       <td><input type="text" class="form-control form-control-sm" placeholder="VD: Nhẫn vàng cũ"
-            value="${t.name}" oninput="updateTradeInRow(${idx}, 'name', this.value)"/></td>
+            value="${escapeDraftText(t.name)}" oninput="updateTradeInRow(${idx}, 'name', this.value)"/></td>
       <td><input type="text" inputmode="decimal" step="0.5" class="form-control form-control-sm"
             value="${t.purity || ""}" oninput="updateTradeInRow(${idx}, 'purity', this.value)"/></td>
       <td><input type="text" inputmode="decimal" step="0.001" class="form-control form-control-sm"
@@ -1186,6 +1194,7 @@ window.calcTotal = function() {
   document.getElementById("ti-total-stone").textContent = tradeIns.reduce((s, t) => s + (t.stoneWeight || 0), 0).toFixed(3);
   document.getElementById("ti-total-net").textContent   = tradeIns.reduce((s, t) => s + (t.weight || 0), 0).toFixed(3);
   document.getElementById("ti-total-conv").textContent  = goldBought99.toFixed(3) + " chỉ";
+  queueWorkingDraftSave();
 };
 
 // ── KHÁCH HÀNG AUTOCOMPLETE ──────────────────────────────
@@ -1200,7 +1209,10 @@ window.selectCustomer = function(id, name, phone) {
   custSearch.value = `${name}${phone ? " — " + phone : ""}`;
   document.getElementById("cust-info").textContent = `✓ Khách: ${name}`;
   custAC.classList.add("d-none");
+  workingCustomerName = name;
+  lastDebtData = null;
   loadCustomerDebt(id, name);
+  queueWorkingDraftSave();
 }
 
 // Tra cứu nhanh công nợ cũ (tiền + vàng quy 99) ngay khi chọn khách — trước đây phải
@@ -1211,6 +1223,7 @@ async function loadCustomerDebt(custId, custName) {
   box.innerHTML = `<span class="text-muted">Đang tra cứu công nợ...</span>`;
   try {
     const data = await api.get(`/api/customers/${custId}/debt`);
+    if (document.getElementById("cust-id").value !== String(custId)) return;
     lastDebtData = { ...data, custName, customerId: custId };
     const hasMoneyDebt = data.money_debt !== 0;
     const hasGoldDebt  = Math.abs(data.gold_debt_99) > 0.0005;
@@ -1674,11 +1687,21 @@ async function doSubmitOrder(payload, meta) {
 
   const btn = document.getElementById("submit-order-btn");
   const draftBtn = document.getElementById("save-draft-btn");
+  if (workingBlocked) { printWin?.close(); return; }
   btn.disabled = true; draftBtn.disabled = true;
+  const invoiceBody = btn.closest(".page-body");
+  invoiceBody.inert = true;
   if (draft) draftBtn.textContent = "⏳ Đang lưu nháp...";
   else btn.textContent = isEditing ? "⏳ Đang cập nhật..." : "⏳ Đang tạo...";
 
   try {
+    if (!isEditing) {
+      await saveWorkingDraft();
+      if (workingBlocked) throw new Error("Toa đã thay đổi. Mở lại từ danh sách toa.");
+      const record = JSON.parse(workingLastRecord);
+      if (!record?.revision || record.pending) throw new Error("Chưa đồng bộ được toa. Kiểm tra kết nối và thử lại.");
+      payload.working_draft = { id: workingId, revision: record.revision };
+    }
     // Toa và khoản thanh toán phải được backend lưu trong cùng một transaction (cả lúc tạo
     // mới lẫn lúc "Cập nhật" hoàn tất toa nháp). Không gửi payment riêng sau đó vì nếu
     // request thứ hai lỗi, toa sẽ thành nợ.
@@ -1697,6 +1720,10 @@ async function doSubmitOrder(payload, meta) {
     const orderRes = isEditing
       ? await api.put(`/api/orders/${editOrderId}`, payload)
       : await api.post("/api/orders", payload);
+    if (!isEditing) {
+      workingBaseline = null;
+      clearWorkingDraft();
+    }
 
     // Toa nháp in từ dữ liệu trả về khi không có mã đơn đã lưu.
     const noOrder = orderRes.saved_as === "debt_note" || orderRes.saved_as === "none";
@@ -1739,9 +1766,16 @@ async function doSubmitOrder(payload, meta) {
     document.getElementById("discount-pct").value = "0";
     document.getElementById("gold-price-99").value = "";
     document.getElementById("notes").value = "";
+    document.getElementById("gold-to-money-99").value = "";
+    document.getElementById("pay-method").selectedIndex = 0;
+    workingCustomerName = "";
+    calcTotal();
+    workingBaseline = JSON.stringify(captureWorkingForm());
 
+    const auditNumber = orderRes.audit_id && orderRes.print_snapshot?.order?.order_number;
+    const auditMessage = auditNumber ? ` Mã tra cứu: ${auditNumber}.` : "";
     if (orderRes.saved_as === "none") {
-      alert("ℹ️ Bản nháp tính ra không còn nợ nên không lưu gì." + (print ? " Cửa sổ in 1 bản đang mở..." : ""));
+      alert("ℹ️ Bản nháp đã tất toán." + auditMessage + (print ? " Cửa sổ in 1 bản đang mở..." : ""));
     } else if (orderRes.saved_as === "debt_note") {
       const parts = [];
       if (orderRes.money_debt) parts.push(`${orderRes.money_debt > 0 ? "khách nợ" : "tiệm nợ"} ${fmtVND(Math.abs(orderRes.money_debt))}`);
@@ -1751,7 +1785,7 @@ async function doSubmitOrder(payload, meta) {
       const message = parts.length
         ? `✅ Đã ghi công nợ vào sổ nợ của khách (${parts.join(", ")}).`
         : "✅ Đã lưu ghi chú vào sổ nợ của khách.";
-      alert(message + (print ? " Cửa sổ in 1 bản đang mở..." : ""));
+      alert(message + auditMessage + (print ? " Cửa sổ in 1 bản đang mở..." : ""));
     } else {
       alert(draft
         ? `✅ Đã lưu tạm hoá đơn nháp ${orderRes.order_number}. Mở chi tiết qua liên kết trong sổ nợ để sửa.`
@@ -1761,7 +1795,8 @@ async function doSubmitOrder(payload, meta) {
     printWin?.close();
     alert("Lỗi: " + err.message);
   } finally {
-    btn.disabled = false; btn.textContent = isEditing ? "💾 Cập nhật hoá đơn nháp" : "📄 Tạo đơn & In A4";
+    invoiceBody.inert = false;
+    btn.disabled = workingBlocked; btn.textContent = isEditing ? "💾 Cập nhật hoá đơn nháp" : "📄 Tạo đơn & In A4";
     draftBtn.disabled = false; draftBtn.textContent = "💾 Lưu nháp";
     pendingOrderPayload = null;
     pendingOrderMeta = null;
@@ -1794,6 +1829,7 @@ async function loadOrderForEdit(orderId) {
   document.getElementById("page-subtitle").textContent = `Đang sửa đơn ${order.order_number} — lưu lại sẽ cập nhật đè lên nội dung cũ`;
   const btn = document.getElementById("submit-order-btn");
   btn.textContent = "💾 Cập nhật hoá đơn nháp";
+  document.getElementById("save-draft-btn").style.display = "";
   // "Cập nhật" ghi nhận luôn số tiền trong ô thanh toán (thu đủ thì đơn hoàn tất). Muốn chỉ
   // lưu lại nội dung mà chưa thu tiền thì dùng "Lưu tạm".
 
@@ -1872,12 +1908,180 @@ async function loadOrderForEdit(orderId) {
   calcTotal();
 }
 
-// Init
+const workingFieldIds = ["inv-date", "discount-pct", "gold-price-99", "gold-to-money-99",
+  "notes", "pay-method", "pay-amount"];
+const workingStatus = document.getElementById("working-draft-status");
+const draftParams = new URLSearchParams(location.search);
+let workingId = draftParams.get("working");
+let workingPrefix;
+let workingBaseline;
+let workingLastRecord = null;
+let workingCustomerName = "";
+let workingSaveTimer;
+let workingBlocked = false;
+let workingSync;
+
+function captureWorkingForm() {
+  const fields = Object.fromEntries(workingFieldIds.map(id => [id, document.getElementById(id).value]));
+  return {
+    fields, cart, tradeIns, customItems, isQuickMode, goldToMoneyDirty, payAmountDirty,
+    customerId: document.getElementById("cust-id").value, customerName: workingCustomerName,
+  };
+}
+
+function queueWorkingDraftSave() {
+  if (!workingBaseline || !workingPrefix || workingBlocked) return;
+  clearTimeout(workingSaveTimer);
+  workingSaveTimer = setTimeout(saveWorkingDraft, 250);
+}
+
+function blockWorkingDraft(message) {
+  workingBlocked = true;
+  workingStatus.textContent = message;
+  document.getElementById("submit-order-btn").disabled = true;
+}
+
+async function saveWorkingDraft() {
+  if (!workingBaseline || !workingPrefix || workingBlocked) return;
+  const form = captureWorkingForm();
+  const serialized = JSON.stringify(form);
+  if (!workingId && serialized === workingBaseline) return;
+  try {
+    if (workingDraftPrefix() !== workingPrefix) return;
+    const id = workingId || crypto.randomUUID();
+    const key = workingPrefix + id;
+    const cached = localStorage.getItem(key);
+    if (cached !== workingLastRecord && !workingSync) {
+      blockWorkingDraft("Toa đã thay đổi ở tab khác. Mở lại từ danh sách toa.");
+      return;
+    }
+    const last = JSON.parse(cached);
+    if (JSON.stringify(last?.form) !== serialized) {
+      const record = JSON.stringify({ ...last, savedAt: Date.now(), form, pending: true });
+      localStorage.setItem(key, record);
+      workingLastRecord = record;
+    }
+    if (!workingId) {
+      workingId = id;
+      draftParams.set("working", id);
+      history.replaceState(null, "", `?${draftParams}`);
+    }
+    if (!workingSync) {
+      workingStatus.textContent = "Đang đồng bộ toa…";
+      workingSync = syncWorkingDraft(workingPrefix, id)
+        .then(record => {
+          workingLastRecord = localStorage.getItem(key);
+          if (record?.revision && !record.pending) workingStatus.textContent = "Đã lưu trên máy chủ.";
+        })
+        .catch(error => {
+          workingLastRecord = localStorage.getItem(key);
+          if (error.status === 410) {
+            clearWorkingDraft();
+            blockWorkingDraft("Toa đã được chốt. Mở toa mới để tiếp tục.");
+          } else if (error.status === 409) {
+            blockWorkingDraft("Toa đã thay đổi trên máy khác. Mở lại từ danh sách toa.");
+          } else {
+            workingStatus.textContent = "Đang giữ bản sao trên máy này. Sẽ đồng bộ khi có kết nối.";
+          }
+        })
+        .finally(() => { workingSync = null; });
+    }
+    await workingSync;
+  } catch {
+    workingStatus.textContent = "Không tự lưu được toa.";
+  }
+}
+
+function clearWorkingDraft() {
+  clearTimeout(workingSaveTimer);
+  if (!workingId) return;
+  try {
+    const key = workingPrefix + workingId;
+    if (localStorage.getItem(key) === workingLastRecord) localStorage.removeItem(key);
+    workingStatus.textContent = "";
+  } catch {
+    workingStatus.textContent = "Toa đã gửi. Trình duyệt không xóa được bản đang làm.";
+  }
+  workingId = null;
+  workingLastRecord = null;
+  draftParams.delete("working");
+  history.replaceState(null, "", location.pathname + (draftParams.size ? `?${draftParams}` : ""));
+}
+
+async function restoreWorkingDraft() {
+  try {
+    workingPrefix = workingDraftPrefix();
+    if (!workingId) return;
+    if (!isWorkingDraftId(workingId)) throw new Error("Mã toa không hợp lệ");
+    const key = workingPrefix + workingId;
+    let record = JSON.parse(localStorage.getItem(key));
+    try {
+      const saved = await workingDraftRequest(workingId);
+      if (record?.pending && record.revision !== saved.revision
+          && record.sending?.revision !== saved.revision) {
+        // Giữ nội dung chưa đồng bộ dưới một mã mới để người dùng còn mở lại được.
+        const copy = { form: record.form, savedAt: record.savedAt };
+        localStorage.setItem(workingPrefix + crypto.randomUUID(), JSON.stringify(copy));
+        record = saved;
+      } else if (!record?.pending) {
+        record = saved;
+      }
+    } catch (error) {
+      if (error.status === 410) {
+        workingLastRecord = localStorage.getItem(key);
+        clearWorkingDraft();
+        throw error;
+      }
+      if (!record || error.status === 401 || error.status === 403) throw error;
+    }
+    workingLastRecord = JSON.stringify(record);
+    localStorage.setItem(key, workingLastRecord);
+    const { form } = record;
+    cart = form.cart;
+    tradeIns = form.tradeIns;
+    customItems = form.customItems;
+    document.getElementById("quick-mode-toggle").checked = form.isQuickMode;
+    onQuickModeToggle(form.isQuickMode);
+    goldToMoneyDirty = form.goldToMoneyDirty;
+    payAmountDirty = form.payAmountDirty;
+    for (const id of workingFieldIds) document.getElementById(id).value = form.fields[id];
+    if (form.customerId) selectCustomer(form.customerId, form.customerName);
+    workingStatus.textContent = "Đã mở lại toa đang làm.";
+  } catch (error) {
+    if (error.status === 410) blockWorkingDraft("Toa đã được chốt.");
+    else if (workingId) blockWorkingDraft("Không mở được toa. Kiểm tra lại trong danh sách toa.");
+    else workingStatus.textContent = "Không xác định được tài khoản để tự lưu toa.";
+  }
+}
+
+const editId = draftParams.get("edit");
+if (!editId) {
+  const body = document.getElementById("submit-order-btn").closest(".page-body");
+  if (workingId) body.inert = true;
+  try { await restoreWorkingDraft(); } finally { body.inert = false; }
+}
 renderCart();
 renderCustomItems();
-{
-  const editId = new URLSearchParams(location.search).get("edit");
-  if (editId) loadOrderForEdit(editId);
+renderTradeIns();
+if (editId) loadOrderForEdit(editId);
+else {
+  workingBaseline = JSON.stringify(captureWorkingForm());
+  for (const event of ["input", "change"]) {
+    document.addEventListener(event, ({ target }) => {
+      if (workingFieldIds.includes(target.id)) queueWorkingDraftSave();
+    });
+  }
+  if (workingId && !workingBlocked) void saveWorkingDraft();
+  window.addEventListener("online", saveWorkingDraft);
+  window.addEventListener("pagehide", saveWorkingDraft);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") void saveWorkingDraft();
+  });
+  window.addEventListener("storage", event => {
+    if (workingId && event.key === workingPrefix + workingId && event.newValue !== workingLastRecord) {
+      blockWorkingDraft("Toa đã thay đổi ở tab khác. Mở lại từ danh sách toa.");
+    }
+  });
 }
 </script>
 </body>

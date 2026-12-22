@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as math from '../public/js/wholesale-math.js';
+import * as goldPricing from '../functions/_modules/gold/order-pricing.js';
 import { localInvoiceDate } from '../public/js/invoice-date.js';
 
 const html = readFileSync(new URL('../public/orders-wholesale.html', import.meta.url), 'utf8');
@@ -22,7 +23,7 @@ function checkout({ sold = 1, bought = 0, conversion = '0', purity = 99 } = {}) 
     cart: [], customItems: sold ? [{ name: 'Gold', weight: sold, purity, qty: 1, price: 0 }] : [],
     tradeIns: bought ? [{ weight: bought, purity: 99 }] : [],
     goldToMoneyDirty: true, payAmountDirty: false, lastDebtData: null,
-    editOrderId: null, isQuickMode: true, fmtVND: String, alert: message => alerts.push(message),
+    queueWorkingDraftSave() {}, editOrderId: null, isQuickMode: true, fmtVND: String, alert: message => alerts.push(message),
   });
   context.window = context;
   vm.runInContext(html.slice(html.indexOf('function currentGoldTotals()'), html.indexOf('// ── KHÁCH HÀNG AUTOCOMPLETE')), context);
@@ -106,7 +107,7 @@ test('reopening a draft preserves its exact discount and supports JSON objects a
       }) },
       custSearch: {}, onQuickModeToggle() {}, renderCart() {}, renderCustomItems() {}, renderTradeIns() {},
     });
-    vm.runInContext(html.slice(html.indexOf('async function loadOrderForEdit('), html.indexOf('// Init\n')), context);
+    vm.runInContext(html.slice(html.indexOf('async function loadOrderForEdit('), html.indexOf('const workingFieldIds =')), context);
     await context.loadOrderForEdit('draft');
     assert.equal(element('inv-date').value, '2026-09-15');
     assert.equal(element('inv-date').disabled, true);
@@ -171,7 +172,7 @@ test('server draft checkout normalizes rounded signed gold and persists matching
       return [];
     };
     sql.transaction = queries => Promise.all(queries);
-    const ctx = vm.createContext({ ...math, getDb: () => sql, crypto: { randomUUID: () => 'item' },
+    const ctx = vm.createContext({ ...math, ...goldPricing, getDb: () => sql, crypto: { randomUUID: () => 'item' },
       syncCustomerSupportContext: async () => {}, json: value => value, errorJson: (message, status) => ({ message, status }) });
     vm.runInContext(source.slice(source.indexOf('export async function editDraftOrder')).replace('export async', 'async'), ctx);
     const result = await ctx.editDraftOrder({ env: {} }, { tenantId: 'tenant' }, 'draft', {
@@ -193,7 +194,7 @@ test('server draft rejects wrong sign, excess and malformed gold before any writ
       assert.match(parts.join(''), /SELECT \* FROM orders/);
       return [{ is_quick: true, status: 'pending', customer_id: 'customer', old_gold_debt_99: -4.788 }];
     };
-    const ctx = vm.createContext({ ...math, getDb: () => sql, errorJson: (message, status) => ({ message, status }) });
+    const ctx = vm.createContext({ ...math, ...goldPricing, getDb: () => sql, errorJson: (message, status) => ({ message, status }) });
     vm.runInContext(source.slice(source.indexOf('export async function editDraftOrder')).replace('export async', 'async'), ctx);
     const result = await ctx.editDraftOrder({ env: {} }, { tenantId: 'tenant' }, 'draft', {
       customer_id: 'customer', items: [{ item_name: 'Gold' }], gold_sold_99: 21.777778,
@@ -215,7 +216,7 @@ function runDraftEdit({ paidBefore = 0, body }) {
     return [];
   };
   sql.transaction = queries => Promise.all(queries);
-  const ctx = vm.createContext({ ...math, getDb: () => sql, crypto: { randomUUID: () => 'id' },
+  const ctx = vm.createContext({ ...math, ...goldPricing, getDb: () => sql, crypto: { randomUUID: () => 'id' },
     syncCustomerSupportContext: async () => {}, json: value => value, errorJson: (message, status) => ({ message, status }) });
   vm.runInContext(source.slice(source.indexOf('export async function editDraftOrder')).replace('export async', 'async'), ctx);
   return ctx.editDraftOrder({ env: {} }, { tenantId: 'tenant' }, 'draft', {

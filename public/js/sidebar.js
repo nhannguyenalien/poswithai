@@ -25,6 +25,7 @@ const NAV = [
   { href: "/gold-prices.html",      icon: "💰", label: "Giá Vàng" },
   { href: "/gold-orders.html",      icon: "📝", label: "Gia Công" },
   { href: "/gold-sales.html",       icon: "🧾", label: "HĐ lẻ / Gia công" },
+  { href: "/customer-purchases", icon: "📦", label: "Hàng đã thu từ khách" },
   { href: "/gold-forms.html",       icon: "📑", label: "Phiếu gia công" },
   { href: "/gold-invoices.html",    icon: "📋", label: "HĐ Vàng" },
   { href: "/gold-debts.html",       icon: "💳", label: "Công nợ khách" },

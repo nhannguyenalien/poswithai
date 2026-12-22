@@ -159,6 +159,14 @@
           <thead><tr><th>Mã đơn</th><th>Ngày</th><th class="text-end">Tổng tiền</th><th>Trạng thái</th></tr></thead>
           <tbody id="hist-rows"></tbody>
         </table>
+        <details id="hist-draft-audit">
+          <summary>Nhật ký toa nháp đã tất toán</summary>
+          <form id="hist-draft-search" class="d-flex gap-2 my-2">
+            <input name="number" class="form-control" aria-label="Mã toa nháp" placeholder="Mã toa nháp NHAP-…">
+            <button class="btn" type="submit">Tra cứu</button>
+          </form>
+          <div id="hist-draft-entries" class="small" aria-live="polite"></div>
+        </details>
       </div>
     </div>
   </div>
@@ -168,10 +176,10 @@
 <script type="module">
   import { requireLogin } from "/js/auth.js";
   import { initSidebar } from "/js/sidebar.js?v=20261201d";
-  import { api } from "/js/api.js?v=20261124c";
-  import { openCustomerLink } from "/js/customer-link.js?v=20261130c";
+  import { api } from "/js/api.js?v=20261202a";
+  import { openCustomerLink } from "/js/customer-link.js?v=20261202a";
   window.openCustomerLink = openCustomerLink;
-  import { singleFlight } from "/js/customer-search.js?v=20261130d";
+  import { singleFlight } from "/js/customer-search.js?v=20261202a";
 
   requireLogin();
   initSidebar();
@@ -367,7 +375,51 @@
     return copySupportLink(document.getElementById("c-support-link").value);
   };
 
+  const draftAudit = document.getElementById("hist-draft-audit");
+  const draftSearch = document.getElementById("hist-draft-search");
+  const draftEntries = document.getElementById("hist-draft-entries");
+  let draftSearchVersion = 0;
+
+  async function loadDraftAudit() {
+    const version = ++draftSearchVersion;
+    const number = new FormData(draftSearch).get("number");
+    const query = new URLSearchParams({ number });
+    draftEntries.textContent = "Đang tải…";
+    try {
+      const { entries } = await api.get(`/api/customers/${encodeURIComponent(draftAudit.dataset.customerId)}/draft-audit?${query}`);
+      if (version !== draftSearchVersion) return;
+      draftEntries.replaceChildren();
+      if (!entries.length) draftEntries.textContent = "Không tìm thấy nhật ký.";
+      for (const entry of entries) {
+        const row = document.createElement("div");
+        const when = new Date(entry.created_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+        const date = entry.invoice_date ? ` · Ngày toa ${entry.invoice_date.split("-").reverse().join("/")}` : "";
+        row.textContent = `${entry.draft_number} · ${when}${date} · Tổng ${fmtVND(entry.total)} · Thanh toán ${fmtVND(entry.paid_amount)}`;
+        const oldBalance = document.createElement("div");
+        const gold = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 }).format(entry.old_gold_debt_99 || 0);
+        oldBalance.className = "text-muted mb-2";
+        oldBalance.textContent = `Nợ cũ hiển thị trên toa: ${fmtVND(entry.old_money_debt || 0)} · ${gold} chỉ vàng 99`;
+        draftEntries.append(row, oldBalance);
+      }
+    } catch (err) {
+      if (version === draftSearchVersion) draftEntries.textContent = err.message;
+    }
+  }
+
+  draftAudit.addEventListener("toggle", () => {
+    if (draftAudit.open) loadDraftAudit();
+  });
+  draftSearch.addEventListener("submit", event => {
+    event.preventDefault();
+    loadDraftAudit();
+  });
+
   window.openHistory = async function(customerId, name) {
+    ++draftSearchVersion;
+    draftAudit.open = false;
+    draftAudit.dataset.customerId = customerId;
+    draftSearch.reset();
+    draftEntries.replaceChildren();
     document.getElementById("hist-name").textContent = name;
     document.getElementById("hist-rows").innerHTML = `<tr><td colspan="4" class="text-muted text-center">Đang tải...</td></tr>`;
     document.getElementById("hist-summary").innerHTML = "";

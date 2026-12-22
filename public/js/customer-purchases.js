@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { getToken, requireLogin } from "./auth.js";
 import { isValidInvoiceDate } from "./invoice-date.js";
+import { initSidebar } from "./sidebar.js?v=20261217a";
 
 const byId = id => document.getElementById(id);
 const filters = byId("filters");
@@ -32,11 +33,24 @@ function selectedRange() {
   return { from, to: lastDay.toISOString().slice(0, 10) };
 }
 
+function purityLabel(purity) {
+  return purity == null ? "Chưa xác định" : number.format(purity) + "%";
+}
+
 function updateSummary(summary) {
   byId("receipt-count").textContent = summary ? number.format(summary.receipt_count) : "—";
   byId("item-count").textContent = summary ? number.format(summary.item_count) : "—";
   byId("weight-total").textContent = summary ? number.format(summary.weight) + " chỉ" : "—";
   byId("amount-total").textContent = summary ? amount.format(summary.total_amount) : "—";
+
+  const purityRows = byId("gold-purity-rows");
+  purityRows.replaceChildren();
+  for (const group of summary?.weight_by_gold_purity ?? []) {
+    const row = purityRows.insertRow();
+    addCell(row, purityLabel(group.gold_purity));
+    addCell(row, number.format(group.weight) + " chỉ", true);
+  }
+  byId("gold-purity-total").textContent = byId("weight-total").textContent;
 }
 
 function addCell(row, value, numeric = false) {
@@ -62,6 +76,7 @@ function renderReceipt(receipt) {
       for (const cell of [dateCell, orderCell, customerCell]) cell.rowSpan = items.length;
     }
     addCell(row, item?.name ?? "Không có chi tiết hàng");
+    addCell(row, item ? purityLabel(item.gold_purity) : "—");
     addCell(row, item ? number.format(item.weight) : "—", true);
     addCell(row, item ? amount.format(item.unit_price) : "—", true);
     addCell(row, amount.format(item?.amount ?? receipt.total_amount), true);
@@ -111,6 +126,7 @@ function applyFilters() {
 
 requireLogin();
 if (getToken()) {
+  initSidebar();
   day.value = new Intl.DateTimeFormat("sv-SE", { timeZone }).format(new Date());
   month.value = day.value.slice(0, 7);
   mode.addEventListener("change", () => {

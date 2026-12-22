@@ -1,13 +1,19 @@
-import { buildDraftDebtNote, buildDraftPrintSnapshot, planDraftDebt } from "../../_draft-debt.js";
+import { finishWorkingDraft, isWorkingDraftConflict } from "../../_working-drafts.js";
 import { isValidInvoiceDate } from "../../../public/js/invoice-date.js";
-import { isGoldConversionValid, isOrderSettled, normalizeGoldConversion99, roundGold99 } from "../../../public/js/wholesale-math.js";
+import { isOrderSettled } from "../../../public/js/wholesale-math.js";
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { requireAuth, requirePermission } from "../../_auth.js";
 import {
-  parseDateRange, parsePagination, pageMeta, validateDecimalString,
-  validateInteger, validationError,
+  parseDateRange, parsePagination, pageMeta,
+  validateInteger, validateUuid, validationError,
 } from "../../_validation.js";
+import {
+  validateGoldOrderFields,
+  hasGoldOrderActivity,
+  computeGoldOrderTotals,
+} from "../../_modules/gold/order-pricing.js";
 import { syncCustomerSupportContext } from "../../_support-chat.js";
+import { buildDraftDebtNote, buildDraftPrintSnapshot, planDraftDebt } from "../../_draft-debt.js";
 import {
   findIdempotency,
   isIdempotencyUniqueViolation,
@@ -114,6 +120,12 @@ async function createOrder({ request, env }, { tenantId, userId }) {
     initial_payment = null,
     invoice_date,
   } = body;
+  const workingDraft = body.working_draft;
+  if (workingDraft !== undefined && (order_type !== "wholesale" || !workingDraft?.id
+      || !workingDraft.revision || validateUuid(workingDraft.id, "id")
+      || validateUuid(workingDraft.revision, "revision"))) {
+    return errorJson("Phiên bản toa đang làm không hợp lệ", 422);
+  }
   if (invoice_date !== undefined && !isValidInvoiceDate(invoice_date)) return errorJson("Ngày hóa đơn không hợp lệ", 422);
 
   let gold_to_money_99 = requestedGoldConversion;
@@ -130,17 +142,12 @@ async function createOrder({ request, env }, { tenantId, userId }) {
       if (itemDiscountError) validationErrors.push(itemDiscountError);
     });
   }
+  validationErrors.push(...validateGoldOrderFields({
+    gold_price_99, gold_sold_99, gold_bought_99, gold_to_money_99,
+    old_gold_debt_99, trade_in_total, making_fee_total,
+  }));
   for (const [field, value, min] of [
-    ["gold_price_99", gold_price_99, 0], ["gold_sold_99", gold_sold_99, 0],
-    ["gold_bought_99", gold_bought_99, 0], ["gold_to_money_99", gold_to_money_99, null],
-    ["old_gold_debt_99", old_gold_debt_99, null],
-  ]) {
-    const fieldError = validateDecimalString(value, field, { min, scale: 6 });
-    if (fieldError) validationErrors.push(fieldError);
-  }
-  for (const [field, value, min] of [
-    ["discount", discount, 0], ["trade_in_total", trade_in_total, 0],
-    ["making_fee_total", making_fee_total, 0], ["old_money_debt", old_money_debt, undefined],
+    ["discount", discount, 0], ["old_money_debt", old_money_debt, undefined],
   ]) {
     const fieldError = validateInteger(value, field, min === undefined ? {} : { min });
     if (fieldError) validationErrors.push(fieldError);
@@ -157,8 +164,12 @@ async function createOrder({ request, env }, { tenantId, userId }) {
   if (idempotency.response) return idempotency.response;
 
   const sql = getDb(env);
+  const finishDraft = workingDraft ? [finishWorkingDraft(sql, tenantId, userId, workingDraft)] : [];
   const replay = await findIdempotency(sql, tenantId, "orders.create", idempotency.key, idempotency.hash);
-  if (replay) return replay;
+  const settledReplay = replay?.ok && is_quick && body.debt_note_only === true
+    ? await replay.clone().json()
+    : null;
+  if (replay && (!settledReplay?.audit_id || settledReplay.print_snapshot)) return replay;
 
   if (is_quick) {
     for (const item of items) {
@@ -200,20 +211,16 @@ async function createOrder({ request, env }, { tenantId, userId }) {
   // vàng (không quy đồng nào ra tiền) — nếu không, nợ vàng sẽ bị bỏ sót hoàn toàn.
   let total, goldDebt99 = 0, goldMoneyValue = 0;
   const goldEpsilon = 0.000001;
-  if (gold_sold_99 > 0 || gold_bought_99 > 0 || Number(gold_to_money_99) !== 0) {
-    const goldRemaining99 = gold_sold_99 - gold_bought_99;
-    gold_to_money_99 = [gold_sold_99, gold_bought_99, gold_to_money_99, old_gold_debt_99].every(v => Number.isFinite(Number(v)))
-      ? normalizeGoldConversion99(gold_sold_99, gold_bought_99, gold_to_money_99, old_gold_debt_99) : NaN;
-    const goldConversion = Number(gold_to_money_99);
-    if (!isGoldConversionValid(gold_sold_99, gold_bought_99, goldConversion, old_gold_debt_99)) {
-      return errorJson("Số vàng quy ra tiền phải cùng chiều và không vượt phần vàng còn lại sau khi bù nợ cũ", 422, "INVALID_GOLD_CONVERSION");
-    }
-    if (goldConversion !== 0 && Number(gold_price_99) <= 0) {
-      return errorJson("Cần nhập giá vàng 99/chỉ để quy ra tiền", 422, "INVALID_GOLD_PRICE");
-    }
-    goldDebt99 = roundGold99(goldRemaining99 - goldConversion);
-    goldMoneyValue = Math.round(gold_to_money_99 * gold_price_99);
-    total = subtotal + goldMoneyValue - discount;
+  if (hasGoldOrderActivity({ gold_sold_99, gold_bought_99, gold_to_money_99 })) {
+    const goldCalc = computeGoldOrderTotals({
+      subtotal, discount, gold_price_99, gold_sold_99, gold_bought_99,
+      gold_to_money_99, old_gold_debt_99,
+    });
+    if (!goldCalc.ok) return errorJson(goldCalc.message, goldCalc.status, goldCalc.code);
+    gold_to_money_99 = goldCalc.goldToMoney99;
+    goldDebt99 = goldCalc.goldDebt99;
+    goldMoneyValue = goldCalc.goldMoneyValue;
+    total = goldCalc.total;
   } else {
     total = subtotal - discount - trade_in_total;
   }
@@ -262,9 +269,9 @@ async function createOrder({ request, env }, { tenantId, userId }) {
       WHERE pv.id = ANY(${variantIds}) AND pv.tenant_id = ${tenantId}
     ` : [];
 
-    const noteId = crypto.randomUUID();
-    const noteNow = new Date().toISOString();
-    const snapshot = buildDraftPrintSnapshot({
+    const noteId = settledReplay?.audit_id || crypto.randomUUID();
+    const noteNow = settledReplay?.recorded_at || new Date().toISOString();
+    const buildSnapshot = (noteId, noteNow) => buildDraftPrintSnapshot({
       id: noteId, orderNumber: `NHAP-${noteId.slice(0, 8).toUpperCase()}`, customer: customers[0],
       items, variants: new Map(variantRows.map(row => [row.id, row])),
       createdAt: invoice_date ? `${invoice_date}T12:00:00.000Z` : noteNow, orderType: order_type,
@@ -275,20 +282,65 @@ async function createOrder({ request, env }, { tenantId, userId }) {
       payment: initialPaymentAmount ? { amount: initialPaymentAmount, method: initialPaymentMethod, reference: initialPaymentReference } : null,
     });
     const customerNote = typeof notes === "string" ? notes.trim() : "";
-    if (plan.action === "skip" && !customerNote) {
-      return json({ saved: false, saved_as: "none", reason: "NO_DEBT", total, remaining: 0, gold_debt_99: 0, print_snapshot: snapshot });
+    const snapshot = buildSnapshot(noteId, noteNow);
+    if (settledReplay) {
+      return json({ ...settledReplay, ...(customerNote && { note: customerNote }), print_snapshot: snapshot }, replay.status, { "Idempotency-Replayed": "true" });
     }
-
-    const note = plan.action === "skip" ? customerNote : buildDraftDebtNote({
+    const settled = plan.action === "skip";
+    const saveNote = !settled || Boolean(customerNote);
+    const note = settled ? customerNote : buildDraftDebtNote({
       date: invoice_date, subtotal, discount, goldSold99: Number(gold_sold_99), goldBought99: Number(gold_bought_99),
       goldMoneyValue, goldToMoney99: Number(gold_to_money_99), tradeInTotal: trade_in_total,
       paid: initialPaymentAmount, moneyDebt: plan.moneyDebt, goldDebt99: plan.goldDebt99, notes,
     });
-    const noteResponse = {
+    const responseStatus = saveNote ? 201 : 200;
+    const noteResponse = saveNote ? {
       saved: true, saved_as: "debt_note", debt_note_id: noteId, customer_id, note,
       total, money_debt: plan.moneyDebt, gold_debt_99: plan.goldDebt99, remaining: plan.moneyDebt,
       print_snapshot: snapshot,
+    } : {
+      saved: false, saved_as: "none", reason: "NO_DEBT", total, remaining: 0,
+      gold_debt_99: 0, print_snapshot: snapshot,
     };
+    let storedResponse = noteResponse;
+    if (settled) {
+      noteResponse.audit_id = noteId;
+      noteResponse.recorded_at = noteNow;
+      storedResponse = { ...noteResponse };
+      delete storedResponse.print_snapshot;
+      delete storedResponse.note;
+    }
+    const writes = [];
+    if (saveNote) {
+      writes.push(sql`
+        INSERT INTO customer_debt_adjustments
+          (id, tenant_id, customer_id, money_amount, gold_amount_99, note, created_by, created_at)
+        VALUES
+          (${noteId}, ${tenantId}, ${customer_id}, ${plan.moneyDebt}, ${plan.goldDebt99}, ${note}, ${userId}, ${noteNow})
+      `);
+    }
+    {
+      const auditAction = settled ? "settled_draft" : "draft_debt_recorded";
+      const auditData = {
+        draft_number: snapshot.order.order_number,
+        invoice_date, order_type, total, paid_amount: initialPaymentAmount,
+        payment_method: initialPaymentMethod,
+        money_remaining: snapshot.remaining, gold_debt_99: goldDebt99,
+        old_money_debt, old_gold_debt_99, gold_sold_99, gold_bought_99,
+        gold_to_money_99, gold_price_99, saved_as: noteResponse.saved_as,
+        working_draft_id: workingDraft?.id ?? null,
+        items: snapshot.items,
+        trade_in_details: trade_in_details ?? null,
+        making_fee_total,
+      };
+      writes.push(sql`
+        INSERT INTO activity_logs
+          (id, tenant_id, user_id, action, entity_type, entity_id, new_data, created_at)
+        VALUES
+          (${noteId}, ${tenantId}, ${userId}, ${auditAction}, 'customer', ${customer_id},
+           ${JSON.stringify(auditData)}, ${noteNow})
+      `);
+    }
     try {
       await sql.transaction([
         sql`
@@ -298,28 +350,32 @@ async function createOrder({ request, env }, { tenantId, userId }) {
             (${crypto.randomUUID()}, ${tenantId}, 'orders.create', ${idempotency.key},
              ${idempotency.hash}, ${noteNow}, ${new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()})
         `,
-        sql`
-          INSERT INTO customer_debt_adjustments
-            (id, tenant_id, customer_id, money_amount, gold_amount_99, note, created_by, created_at)
-          VALUES
-            (${noteId}, ${tenantId}, ${customer_id}, ${plan.moneyDebt}, ${plan.goldDebt99}, ${note}, ${userId}, ${noteNow})
-        `,
+        ...finishDraft,
+        ...writes,
         sql`
           UPDATE api_idempotency_keys
-          SET response_status = 201, response_body = ${JSON.stringify(noteResponse)}::jsonb
+          SET response_status = ${responseStatus}, response_body = ${JSON.stringify(storedResponse)}::jsonb
           WHERE tenant_id = ${tenantId} AND operation = 'orders.create' AND idempotency_key = ${idempotency.key}
         `,
       ], { isolationLevel: "ReadCommitted" });
     } catch (err) {
       if (isIdempotencyUniqueViolation(err)) {
-        return await findIdempotency(sql, tenantId, "orders.create", idempotency.key, idempotency.hash);
+        const existing = await findIdempotency(sql, tenantId, "orders.create", idempotency.key, idempotency.hash);
+        if (!settled || !existing?.ok) return existing;
+        const result = await existing.json();
+        const printSnapshot = result.print_snapshot || buildSnapshot(result.audit_id, result.recorded_at);
+        return json({ ...result, ...(customerNote && { note: customerNote }), print_snapshot: printSnapshot }, existing.status, { "Idempotency-Replayed": "true" });
       }
-      console.error("Không thể lưu công nợ từ hoá đơn nháp:", err);
-      return errorJson("Không thể lưu công nợ, vui lòng thử lại", 500, "DEBT_NOTE_CREATE_FAILED");
+      if (isWorkingDraftConflict(err)) return errorJson("Toa đã thay đổi hoặc đã chốt. Mở lại từ danh sách toa.", 409, "WORKING_DRAFT_CONFLICT");
+      console.error("Không thể lưu kết quả hoá đơn nháp:", err);
+      return errorJson("Không thể lưu kết quả hoá đơn nháp, vui lòng thử lại", 500,
+        settled ? "DRAFT_AUDIT_CREATE_FAILED" : "DEBT_NOTE_CREATE_FAILED");
     }
-    try { await syncCustomerSupportContext(sql, env, tenantId, customer_id); }
-    catch (err) { console.error("Không đồng bộ được dữ liệu khách sau khi ghi công nợ:", err.message); }
-    return json(noteResponse, 201, { "Idempotency-Key": idempotency.key });
+    if (saveNote) {
+      try { await syncCustomerSupportContext(sql, env, tenantId, customer_id); }
+      catch (err) { console.error("Không đồng bộ được dữ liệu khách sau khi ghi công nợ:", err.message); }
+    }
+    return json(noteResponse, responseStatus, { "Idempotency-Key": idempotency.key });
   }
 
   const orderId = crypto.randomUUID();
@@ -342,6 +398,7 @@ async function createOrder({ request, env }, { tenantId, userId }) {
         (${crypto.randomUUID()}, ${tenantId}, 'orders.create', ${idempotency.key},
          ${idempotency.hash}, ${now}, ${expiresAt})
     `,
+    ...finishDraft,
     sql`
       INSERT INTO orders (id, tenant_id, customer_id, channel_id, order_number, status, order_type, is_quick,
                           subtotal, discount, total, trade_in_total, trade_in_details,
@@ -399,6 +456,7 @@ async function createOrder({ request, env }, { tenantId, userId }) {
     if (isIdempotencyUniqueViolation(err)) {
       return await findIdempotency(sql, tenantId, "orders.create", idempotency.key, idempotency.hash);
     }
+    if (isWorkingDraftConflict(err)) return errorJson("Toa đã thay đổi hoặc đã chốt. Mở lại từ danh sách toa.", 409, "WORKING_DRAFT_CONFLICT");
     if (err?.message?.includes("INSUFFICIENT_STOCK")) {
       return errorJson("Tồn kho vừa thay đổi hoặc không còn đủ. Vui lòng thử lại.", 409, "INSUFFICIENT_STOCK");
     }
