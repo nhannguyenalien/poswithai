@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import secrets
 import subprocess
 import tempfile
 import zipfile
@@ -123,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
         supplied = self.headers.get("Authorization", "")
         if not secret or not hmac.compare_digest(supplied.encode(), f"Bearer {secret}".encode()):
             return self.reply(401, {"error": "Unauthorized"})
-        if self.path not in ("/inspect", "/render"):
+        if self.path not in ("/inspect", "/render", "/package"):
             return self.reply(404, {"error": "Not found"})
         try:
             length = int(self.headers.get("Content-Length", 0))
@@ -134,11 +135,23 @@ class Handler(BaseHTTPRequestHandler):
                 b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + self.rfile.read(length))
             parts = {part.get_param("name", header="Content-Disposition"): part.get_payload(decode=True)
                      for part in message.iter_parts()}
-            values = json.loads(parts["fields"]) if self.path == "/render" else None
+            values = json.loads(parts["fields"]) if self.path != "/inspect" else None
             fields, docx = transform(parts["file"], values)
             if values is None:
                 return self.reply(200, {"fields": fields})
-            return self.reply(200, render_pdf(docx), "application/pdf")
+            pdf = render_pdf(docx)
+            if self.path == "/package":
+                boundary = secrets.token_hex(24)
+                docx_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                body = (
+                    f'--{boundary}\r\nContent-Disposition: form-data; name="docx"; filename="contract.docx"\r\n'
+                    f'Content-Type: {docx_type}\r\n\r\n'.encode() + docx +
+                    f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="pdf"; filename="contract.pdf"\r\n'
+                    f'Content-Type: application/pdf\r\n\r\n'.encode() + pdf +
+                    f'\r\n--{boundary}--\r\n'.encode()
+                )
+                return self.reply(200, body, f"multipart/form-data; boundary={boundary}")
+            return self.reply(200, pdf, "application/pdf")
         except (ValueError, KeyError, zipfile.BadZipFile) as error:
             return self.reply(422, {"error": str(error)})
         except Exception:
