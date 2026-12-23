@@ -1,17 +1,12 @@
 import { finishWorkingDraft, isWorkingDraftConflict } from "../../_working-drafts.js";
 import { isValidInvoiceDate } from "../../../public/js/invoice-date.js";
-import { isOrderSettled } from "../../../public/js/wholesale-math.js";
+import { isGoldConversionValid, isOrderSettled, normalizeGoldConversion99, roundGold99 } from "../../../public/js/wholesale-math.js";
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { requireAuth, requirePermission } from "../../_auth.js";
 import {
-  parseDateRange, parsePagination, pageMeta,
+  parseDateRange, parsePagination, pageMeta, validateDecimalString,
   validateInteger, validateUuid, validationError,
 } from "../../_validation.js";
-import {
-  validateGoldOrderFields,
-  hasGoldOrderActivity,
-  computeGoldOrderTotals,
-} from "../../_modules/gold/order-pricing.js";
 import { syncCustomerSupportContext } from "../../_support-chat.js";
 import { buildDraftDebtNote, buildDraftPrintSnapshot, planDraftDebt } from "../../_draft-debt.js";
 import {
@@ -142,12 +137,17 @@ async function createOrder({ request, env }, { tenantId, userId }) {
       if (itemDiscountError) validationErrors.push(itemDiscountError);
     });
   }
-  validationErrors.push(...validateGoldOrderFields({
-    gold_price_99, gold_sold_99, gold_bought_99, gold_to_money_99,
-    old_gold_debt_99, trade_in_total, making_fee_total,
-  }));
   for (const [field, value, min] of [
-    ["discount", discount, 0], ["old_money_debt", old_money_debt, undefined],
+    ["gold_price_99", gold_price_99, 0], ["gold_sold_99", gold_sold_99, 0],
+    ["gold_bought_99", gold_bought_99, 0], ["gold_to_money_99", gold_to_money_99, null],
+    ["old_gold_debt_99", old_gold_debt_99, null],
+  ]) {
+    const fieldError = validateDecimalString(value, field, { min, scale: 6 });
+    if (fieldError) validationErrors.push(fieldError);
+  }
+  for (const [field, value, min] of [
+    ["discount", discount, 0], ["trade_in_total", trade_in_total, 0],
+    ["making_fee_total", making_fee_total, 0], ["old_money_debt", old_money_debt, undefined],
   ]) {
     const fieldError = validateInteger(value, field, min === undefined ? {} : { min });
     if (fieldError) validationErrors.push(fieldError);
@@ -211,16 +211,20 @@ async function createOrder({ request, env }, { tenantId, userId }) {
   // vàng (không quy đồng nào ra tiền) — nếu không, nợ vàng sẽ bị bỏ sót hoàn toàn.
   let total, goldDebt99 = 0, goldMoneyValue = 0;
   const goldEpsilon = 0.000001;
-  if (hasGoldOrderActivity({ gold_sold_99, gold_bought_99, gold_to_money_99 })) {
-    const goldCalc = computeGoldOrderTotals({
-      subtotal, discount, gold_price_99, gold_sold_99, gold_bought_99,
-      gold_to_money_99, old_gold_debt_99,
-    });
-    if (!goldCalc.ok) return errorJson(goldCalc.message, goldCalc.status, goldCalc.code);
-    gold_to_money_99 = goldCalc.goldToMoney99;
-    goldDebt99 = goldCalc.goldDebt99;
-    goldMoneyValue = goldCalc.goldMoneyValue;
-    total = goldCalc.total;
+  if (gold_sold_99 > 0 || gold_bought_99 > 0 || Number(gold_to_money_99) !== 0) {
+    const goldRemaining99 = gold_sold_99 - gold_bought_99;
+    gold_to_money_99 = [gold_sold_99, gold_bought_99, gold_to_money_99, old_gold_debt_99].every(v => Number.isFinite(Number(v)))
+      ? normalizeGoldConversion99(gold_sold_99, gold_bought_99, gold_to_money_99, old_gold_debt_99) : NaN;
+    const goldConversion = Number(gold_to_money_99);
+    if (!isGoldConversionValid(gold_sold_99, gold_bought_99, goldConversion, old_gold_debt_99)) {
+      return errorJson("Số vàng quy ra tiền phải cùng chiều và không vượt phần vàng còn lại sau khi bù nợ cũ", 422, "INVALID_GOLD_CONVERSION");
+    }
+    if (goldConversion !== 0 && Number(gold_price_99) <= 0) {
+      return errorJson("Cần nhập giá vàng 99/chỉ để quy ra tiền", 422, "INVALID_GOLD_PRICE");
+    }
+    goldDebt99 = roundGold99(goldRemaining99 - goldConversion);
+    goldMoneyValue = Math.round(gold_to_money_99 * gold_price_99);
+    total = subtotal + goldMoneyValue - discount;
   } else {
     total = subtotal - discount - trade_in_total;
   }
