@@ -23,6 +23,7 @@
       <div class="container-xl">
         <div class="row align-items-center">
           <div class="col"><h2 class="page-title">🧾 Danh sách đơn hàng</h2></div>
+          <div class="col-auto mt-2 mt-sm-0"><a class="btn btn-outline-primary" href="/order-notes.html">Ghi chú hóa đơn</a></div>
         </div>
       </div>
     </div>
@@ -170,6 +171,7 @@
 <script src="/js/dossier-link.js?v=20261123c"></script>
 <script type="module">
 import { listWorkingDrafts, syncWorkingDraft, workingDraftPrefix, workingDraftRequest } from "/js/wholesale-working-drafts.js?v=20261218-server";
+import { escapeText } from "/js/escape-text.js";
 import { requireLogin } from "/js/auth.js";
 import { initSidebar } from "/js/sidebar.js?v=20261201d";
 import { api } from "/js/api.js?v=20261124c";
@@ -407,9 +409,9 @@ function renderDetail(data) {
       ${order.is_quick ? `
         <div class="col-12 mt-2">
           <div class="text-muted small">📝 Ghi chú</div>
-          <div class="border rounded p-2 ${order.notes ? "" : "text-muted fst-italic"}">${order.notes || "Chưa có ghi chú"}</div>
+          <div style="white-space: pre-wrap" class="border rounded p-2 ${order.notes ? "" : "text-muted fst-italic"}">${escapeText(order.notes || "Chưa có ghi chú")}</div>
         </div>
-      ` : (order.notes ? `<div class="col-12 mt-2"><div class="text-muted small">Ghi chú</div><div>${order.notes}</div></div>` : "")}
+      ` : (order.notes ? `<div class="col-12 mt-2"><div class="text-muted small">Ghi chú</div><div style="white-space: pre-wrap">${escapeText(order.notes)}</div></div>` : "")}
     </div>
 
     <table class="table table-sm table-vcenter mb-3">
