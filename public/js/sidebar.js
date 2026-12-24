@@ -12,7 +12,6 @@ const NAV_GROUPS = [
     { href: "/orders.html",           icon: "🧾", label: "Bán lẻ POS" },
     { href: "/orders-wholesale.html", icon: "📦", label: "Bán sỉ" },
     { href: "/orders-list.html",      icon: "📜", label: "Danh sách đơn" },
-    { href: "/order-notes.html", icon: "📝", label: "Ghi chú hóa đơn" },
   ] },
   { label: "Hàng hóa & Kho", icon: "📦", links: [
     { href: "/products.html",         icon: "🏷️", label: "Sản phẩm" },
