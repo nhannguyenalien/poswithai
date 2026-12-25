@@ -47,7 +47,7 @@ export function historyPanel($, api, url, run) {
     $("result").replaceChildren();
     $("chart").replaceChildren();
     $("caption").textContent = "";
-    $("exports").hidden = true;
+    $("historyExports").hidden = true;
   }
   for (const id of ["type", "from", "to", "mode"]) $(id).onchange = clear;
   $("load").onclick = run(async () => {
@@ -88,7 +88,7 @@ export function historyPanel($, api, url, run) {
       data.length +
       " dòng";
     if (!data.length) return;
-    $("exports").hidden = false;
+    $("historyExports").hidden = false;
     $("result").innerHTML =
       "<table><thead><tr>" +
       head.map((h) => "<th>" + h + "</th>").join("") +
@@ -141,7 +141,7 @@ export function historyPanel($, api, url, run) {
         "</svg>";
     }
   });
-  $("exports").onclick = async (e) => {
+  $("historyExports").onclick = async (e) => {
     const kind = e.target.textContent;
     if (kind === "In / PDF") return window.print();
     if (kind === "Excel") {

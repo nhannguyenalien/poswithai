@@ -99,3 +99,10 @@ test("Reference mapping and unit conversion", () => {
     [{ name: "A", buy: 1234000, sell: 1300000 }],
   );
 });
+
+test("Excel export keeps window.exports free for SheetJS browser detection", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../public/gold-boards.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /\bid=["']exports["']/i);
+  assert.match(html, /id="historyExports"/);
+});
