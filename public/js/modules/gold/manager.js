@@ -1,0 +1,333 @@
+import { parseSource } from "./sources.js";
+import { requireLogin } from "/js/auth.js";
+import { initSidebar } from "/js/sidebar.js?v=20261201d";
+import { api } from "/js/api.js?v=20261202a";
+import { esc, money, render } from "./display.js";
+import { fillWorld } from "./world.js";
+import { historyPanel } from "./history.js";
+requireLogin();
+initSidebar();
+const $ = (id) => document.getElementById(id),
+  url = "/api/gold/boards";
+const run = (fn) => async () => {
+  try {
+    await fn();
+  } catch (e) {
+    alert(e.message);
+  }
+};
+const fields = [
+  "shop",
+  "phone",
+  "address",
+  "message",
+  "theme",
+  "unit",
+  "accent",
+  "slug",
+];
+let b,
+  c,
+  list,
+  page = 0,
+  dirty = false;
+const tabs = [...$("tabs").children];
+tabs.forEach(
+  (button, i) =>
+    (button.onclick = () => {
+      tabs.forEach((x) => x.classList.toggle("active", button === x));
+      document
+        .querySelectorAll("#board section")
+        .forEach((s, j) => (s.hidden = i !== j));
+      $("save").hidden = i === 2;
+    }),
+);
+function draw() {
+  $("prices").innerHTML =
+    list
+      .map(
+        (p, i) =>
+          `<tr><td>${esc(p.name)}</td>${["buy", "sell"].map((k) => `<td><input aria-label="${k}" data-k="${k}" type=number min=1 value="${p[k] || ""}"></td>`).join("")}<td>${money(p.sell - p.buy)}</td><td><input type=checkbox data-k=show ${p.show ? "checked" : ""}></td><td><input data-k=label value="${esc(p.label)}"></td><td><button data-dir="-1">↑</button> <button data-dir="1">↓</button></td></tr>`,
+      )
+      .join("") || "<tr><td>Thêm loại vàng trước khi nhập giá.</td></tr>";
+  preview();
+}
+function preview() {
+  for (const k of fields) c[k] = $(k).value.trim();
+  for (const k of ["enabled", "world"]) c[k] = $(k).checked;
+  c.items = list.map(({ id, show, label }) => ({ id, show, label }));
+  $("preview").srcdoc = render(
+    {
+      ...c,
+      template: c.templates[c.selected],
+      prices: list
+        .filter((p) => p.show && p.sell)
+        .map((p) => ({ ...p, name: p.label || p.name })),
+    },
+    page,
+  );
+}
+$("prices").oninput = ({ target: x }) => {
+  const tr = x.closest("tr"),
+    p = list[tr.sectionRowIndex];
+  p[x.dataset.k] =
+    x.type === "checkbox"
+      ? x.checked
+      : x.type === "number"
+        ? Number(x.value)
+        : x.value;
+  tr.cells[3].textContent = money(p.sell - p.buy);
+};
+function change() {
+  dirty = true;
+  $("info").textContent = "Có thay đổi chưa lưu";
+  preview();
+}
+$("prices").onclick = ({ target: x }) => {
+  if (!x.dataset.dir) return;
+  const i = x.closest("tr").sectionRowIndex,
+    j = i + Number(x.dataset.dir);
+  if (list[j]) {
+    [list[i], list[j]] = [list[j], list[i]];
+    draw();
+    change();
+  }
+};
+function editor() {
+  $("selected").replaceChildren(
+    ...c.templates.map((t, i) => new Option(t.name, i)),
+  );
+  $("selected").value = c.selected;
+  const t = c.templates[c.selected];
+  $("editor").hidden = !t;
+  if (t)
+    for (const k of ["name", "html", "row", "css"]) {
+      $(k).value = t[k];
+      $(k).oninput = () => {
+        t[k] = $(k).value;
+        if (k === "name") $("selected").selectedOptions[0].text = t.name;
+      };
+    }
+}
+$("selected").oninput = () => {
+  c.selected = Number($("selected").value);
+  editor();
+};
+$("add").onclick = () => {
+  if (c.templates.length >= 10) return alert("Tối đa 10 mẫu");
+  c.selected =
+    c.templates.push({
+      name: "Mẫu " + (c.templates.length + 1),
+      html: "<header>{{SHOP_NAME}}</header><table>{{PRICE_LIST}}</table>",
+      row: "<tr><td>{{LOAI_VANG}}</td><td>{{GIA_MUA}}</td><td>{{GIA_BAN}}</td></tr>",
+      css: "",
+    }) - 1;
+  $("theme").value = "custom";
+  editor();
+  change();
+};
+$("remove").onclick = () => {
+  c.templates.splice(c.selected, 1);
+  c.selected = 0;
+  if (!c.templates.length) $("theme").value = "ruby";
+  editor();
+  change();
+};
+$("logo").onchange = () => {
+  const f = $("logo").files[0];
+  if (!f) return;
+  if (f.size > 65000) return alert("Logo quá lớn");
+  const r = new FileReader();
+  r.onload = () => {
+    c.logo = r.result;
+    change();
+  };
+  r.readAsDataURL(f);
+};
+$("clearLogo").onclick = () => {
+  c.logo = "";
+  $("logo").value = "";
+  change();
+};
+$("next").onclick = () => {
+  page++;
+  preview();
+};
+$("copy").onclick = run(async () => {
+  if (!$("link").href) throw Error("Chưa phát bảng");
+  await navigator.clipboard.writeText($("link").href);
+  $("code").textContent = "Đã sao chép";
+});
+$("pair").onclick = run(async () => {
+  $("code").textContent =
+    "Mở " +
+    location.origin +
+    "/gold-tv.html và nhập " +
+    (await api.post(url, { action: "pair" })).code +
+    " trong 5 phút";
+});
+async function save(rotate = false) {
+  preview();
+  const prices = list
+    .filter((p) => p.buy || p.sell || b.prices.find((x) => x.id === p.id).sell)
+    .map(({ id, buy, sell }) => ({ id, buy, sell }));
+  if (prices.some((p) => !p.buy || !p.sell || p.sell < p.buy))
+    throw Error("Kiểm tra giá mua và bán");
+  $("save").disabled = true;
+  try {
+    const r = await api.post(url, {
+      version: b.version,
+      config: c,
+      slug: c.slug,
+      prices,
+      rotate,
+    });
+    dirty = false;
+    await load();
+    $("info").textContent = "Đã lưu " + r.changed + " thay đổi giá";
+  } finally {
+    $("save").disabled = false;
+  }
+}
+$("save").onclick = run(() => save());
+$("rotate").onclick = run(
+  () =>
+    confirm("Lưu và đổi khóa? TV dùng khóa cũ sẽ ngừng phát sau đồng bộ.") &&
+    save(true),
+);
+$("sync").onclick = run(async () => {
+  const r = await api.post(url, { action: "sync" });
+  if (!dirty) await load();
+  $("info").textContent =
+    r.archived && r.published ? "Đã đồng bộ" : "Chưa đồng bộ đủ, kiểm tra R2";
+});
+let sourceConfig = {};
+$("source").oninput = () => {
+  sourceConfig = {};
+};
+$("ask").onclick = run(async () => {
+  $("answer").textContent = (
+    await api.post(url, { action: "chat", text: $("question").value })
+  ).answer;
+});
+async function load() {
+  b = await api.get(url);
+  $("assistantBox").hidden = !b.chat;
+  $("feeds").replaceChildren(
+    ...(b.sources || []).map((name, index) => {
+      const x = document.createElement("button");
+      x.textContent = "Tải " + name;
+      x.onclick = run(async () => {
+        const { raw, config } = await api.post(url, { action: "feed", index });
+        sourceConfig = config;
+        $("source").value = raw;
+        $("parse").click();
+      });
+      return x;
+    }),
+  );
+  $("type").dispatchEvent(new Event("change"));
+  c = {
+    shop: b.tenant_name,
+    theme: "ruby",
+    unit: "chi",
+    accent: "#ffd575",
+    templates: [],
+    selected: 0,
+    items: [],
+    ...structuredClone(b.config),
+    slug: b.slug || "",
+  };
+  for (const k of fields) $(k).value = c[k] || "";
+  for (const k of ["enabled", "world"]) $(k).checked = !!c[k];
+  list = b.prices
+    .map((p) => {
+      const i = c.items.findIndex((x) => x.id === p.id);
+      return {
+        ...p,
+        label: "",
+        show: !b.version,
+        ...c.items[i],
+        index: i === -1 ? 999 : i,
+      };
+    })
+    .sort((a, b) => a.index - b.index);
+  $("notice").textContent =
+    [
+      !b.ready ? "Thiếu cấu hình R2." : "",
+      b.pending ? "Lịch sử đang chờ ghi R2." : "",
+      b.version !== b.published_version
+        ? "TV chưa đồng bộ, liên kết cũ có thể vẫn hoạt động."
+        : "",
+    ]
+      .join(" ")
+      .trim() ||
+    (c.enabled
+      ? "Đang phát · TV tải lại mỗi 12 giây"
+      : "TV đang tắt · Lịch sử riêng tư");
+  $("link").removeAttribute("href");
+  $("link").textContent = "";
+  $("code").textContent = "";
+  if (c.enabled && b.version === b.published_version)
+    $("link").textContent = $("link").href =
+      location.origin + "/gold-tv.html?b=" + (b.slug || b.token);
+  for (const id of ["dest", "type"])
+    $(id).replaceChildren(
+      ...(id === "type" ? [new Option("Tất cả loại", "")] : []),
+      ...list.map((p) => new Option(p.name, p.id)),
+    );
+  editor();
+  draw();
+  $("save").disabled = false;
+}
+window.onbeforeunload = (e) => {
+  if (dirty) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+};
+$("market").onclick = run(async () =>
+  fillWorld(document, await api.get("/api/gold-tv?world")),
+);
+$("parse").onclick = run(() => {
+  const s = $("source").value.trim(),
+    p = list.find((p) => p.id === $("dest").value);
+  const data = parseSource(s, sourceConfig);
+  $("refs").replaceChildren();
+  for (const d of data
+    .filter(
+      (d) =>
+        d.name?.toLowerCase().includes($("filter").value.toLowerCase()) &&
+        d.buy &&
+        d.sell,
+    )
+    .slice(0, 100)) {
+    const x = document.createElement("button");
+    x.textContent =
+      d.name +
+      " · " +
+      money(d.buy) +
+      " / " +
+      money(d.sell) +
+      " · lệch bán " +
+      money(d.sell - p.sell) +
+      " → " +
+      p.name;
+    x.onclick = () => {
+      p.buy = Number(d.buy);
+      p.sell = Number(d.sell);
+      change();
+      draw();
+      tabs[0].click();
+    };
+    $("refs").append(x);
+  }
+});
+historyPanel($, api, url, run);
+load()
+  .then(() =>
+    document.querySelectorAll("#board section").forEach((s, i) => {
+      if (i < 2) s.oninput = change;
+    }),
+  )
+  .catch((e) => ($("notice").textContent = e.message));

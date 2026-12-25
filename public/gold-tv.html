@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="vi">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Bảng giá vàng</title>
+  <style>
+    body {
+      margin: 0;
+      background: #101725;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      font: 16px system-ui;
+    }
+    iframe {
+      border: none;
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      pointer-events: none;
+    }
+    form {
+      margin: auto;
+      text-align: center;
+    }
+    input,
+    button {
+      padding: 10px;
+      border: 0;
+      border-radius: 6px;
+    }
+    nav {
+      text-align: center;
+      padding: 5px;
+    }
+    nav button {
+      background: #ffffff16;
+      color: white;
+    }
+    #status {
+      color: #ffd275;
+    }
+  </style>
+  <form>
+    <h2>Kết nối bảng giá</h2>
+    <input
+      placeholder="Mã 8 số hoặc tên ngắn"
+      required
+      maxlength="40"
+    /><button>Kết nối</button>
+  </form>
+  <iframe sandbox hidden></iframe>
+  <section hidden>
+    <div id="world-chart"></div>
+    <div id="world-ticker"></div>
+  </section>
+  <nav>
+    <span id="status"></span> <button id="full">Toàn màn hình</button>
+    <button id="exit">Đổi bảng</button>
+  </nav>
+  <script type="module">
+    import { render, stamp } from "/js/modules/gold/display.js";
+    import { fillWorld } from "/js/modules/gold/world.js";
+    const $ = (s) => document.querySelector(s),
+      msg = $("#status"),
+      frame = $("iframe"),
+      form = $("form");
+    const api = "/api/gold-tv",
+      b =
+        location.hash.slice(1) || new URLSearchParams(location.search).get("b");
+    $("#full").onclick = () =>
+      document.fullscreenElement
+        ? document.exitFullscreen()
+        : document.documentElement.requestFullscreen();
+    $("#exit").onclick = () => location.assign("/gold-tv.html");
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        let key = $("input").value.trim();
+        if (/^\d{8}$/.test(key))
+          key = (
+            await (
+              await fetch(api, {
+                method: "POST",
+                body: JSON.stringify({ code: key }),
+              })
+            ).json()
+          ).token;
+        if (!key) throw Error();
+        location.replace("/gold-tv.html?b=" + encodeURIComponent(key));
+      } catch {
+        msg.textContent = "Mã hết hạn hoặc không hợp lệ";
+      }
+    };
+    let page = 0,
+      lastWorld = 0,
+      data;
+    async function refresh() {
+      try {
+        const r = await fetch(api + "?b=" + encodeURIComponent(b), {
+          signal: AbortSignal.timeout(8000),
+        });
+        if ([400, 404].includes(r.status)) {
+          frame.hidden = $("section").hidden = true;
+          frame.srcdoc = "";
+          form.hidden = false;
+          msg.textContent = "Bảng đang tắt hoặc liên kết đã đổi";
+          data = null;
+          return;
+        }
+        if (!r.ok) throw Error();
+        data = await r.json();
+        form.hidden = true;
+        frame.hidden = false;
+        frame.srcdoc = render(data, page++);
+        msg.textContent = "Cập nhật " + stamp(data.updated);
+        $("section").hidden = !data.world;
+        if (data.world && Date.now() - lastWorld > 120000) {
+          lastWorld = Date.now();
+          fetch(api + "?world")
+            .then((r) => r.json())
+            .then((d) => fillWorld(document, d))
+            .catch(() => {
+              $("#world-chart").textContent = "Tạm mất nguồn thế giới";
+            });
+        }
+      } catch {
+        msg.textContent =
+          "Mất kết nối · " +
+          (data ? "Giá cũ " + stamp(data.updated) : "Đang thử lại");
+      } finally {
+        setTimeout(refresh, 12000);
+      }
+    }
+    if (b) refresh();
+  </script>
+</html>

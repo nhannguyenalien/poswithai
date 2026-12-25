@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Bảng giá vàng · POS</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css"
+    />
+    <link rel="stylesheet" href="/css/app.css" />
+    <script src="/js/i18n.js"></script>
+    <style>
+      #board {
+        padding: 24px;
+        max-width: 1450px;
+        margin: auto;
+        width: 100%;
+      }
+      #board section {
+        background: white;
+        color: #19283e;
+        border: 1px solid #dee5eb;
+        padding: 20px;
+        border-radius: 14px;
+        margin: 16px 0;
+      }
+      #board :is(input, textarea, select, button) {
+        padding: 8px;
+        border-radius: 7px;
+        border: 1px solid #cdd7df;
+        max-width: 100%;
+        font: inherit;
+      }
+      #board button {
+        background: white;
+        color: #15415a;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      #board button.active,
+      #board #save {
+        background: #075e56;
+        color: white;
+      }
+      #board button:hover {
+        border-color: #058577;
+      }
+      #board input[type="number"] {
+        width: 134px;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+      }
+      #board table {
+        width: 100%;
+        white-space: nowrap;
+      }
+      #board td,
+      #board th {
+        padding: 8px;
+        border-bottom: 1px solid #e4ebef;
+        text-align: right;
+      }
+      #board td:first-child,
+      #board th:first-child {
+        text-align: left;
+      }
+      #board th {
+        background: #eff5f6;
+      }
+      #board label {
+        display: grid;
+        gap: 5px;
+      }
+      #board textarea {
+        width: 100%;
+        min-height: 95px;
+        font: 14px monospace;
+      }
+      #board iframe {
+        width: 100%;
+        aspect-ratio: 16/9;
+        border: 0;
+        border-radius: 10px;
+        pointer-events: none;
+      }
+      .barGold {
+        display: flex;
+        gap: 9px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .gridGold {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+        gap: 14px;
+        margin: 15px 0;
+      }
+      #notice {
+        background: #fff5db;
+        color: #77410a;
+        padding: 12px;
+        margin: 12px 0;
+        border-radius: 8px;
+      }
+      #board [hidden] {
+        display: none !important;
+      }
+      #board summary {
+        cursor: pointer;
+        font-weight: 600;
+        margin: 15px 0;
+      }
+      #result {
+        overflow: auto;
+        max-height: 58vh;
+      }
+      #board footer {
+        position: sticky;
+        bottom: 0;
+        background: #edf2f6;
+        padding: 12px;
+        z-index: 2;
+      }
+      @media print {
+        body * {
+          visibility: hidden;
+        }
+        #printable,
+        #printable * {
+          visibility: visible;
+        }
+        #printable {
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 100%;
+        }
+        #result {
+          max-height: none;
+          overflow: visible;
+          font-size: 9px;
+        }
+        #board td,
+        #board th {
+          padding: 3px;
+        }
+        .page-wrapper {
+          margin: 0 !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <aside
+        class="navbar navbar-vertical navbar-expand-lg"
+        data-bs-theme="dark"
+      ></aside>
+      <div class="page-wrapper">
+        <main id="board">
+          <div class="barGold">
+            <div style="flex: 1">
+              <div class="page-pretitle">Vàng bạc / Niêm yết</div>
+              <h1>Bảng giá vàng</h1>
+            </div>
+            <a href="/gold-prices.html">Quản lý loại vàng ↗</a>
+          </div>
+          <div id="notice">Đang tải bảng giá…</div>
+          <div class="barGold" id="tabs">
+            <button class="active">Nhập giá</button><button>Màn hình TV</button
+            ><button>Lịch sử & xuất file</button><button>Tham khảo</button>
+          </div>
+          <section>
+            <h2>Giá tại tiệm</h2>
+            <p>
+              Nhập đồng / chỉ. Chỉ các giá thay đổi mới được ghi lịch sử. Đánh
+              dấu những dòng muốn phát trên TV.
+            </p>
+            <div style="overflow: auto">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Loại vàng</th>
+                    <th>Mua vào</th>
+                    <th>Bán ra</th>
+                    <th>Chênh lệch</th>
+                    <th>TV</th>
+                    <th>Tên trên TV</th>
+                    <th>Vị trí</th>
+                  </tr>
+                </thead>
+                <tbody id="prices"></tbody>
+              </table>
+            </div>
+          </section>
+          <section hidden>
+            <div class="barGold">
+              <h2 style="margin: 0 auto 0 0">Phát bảng giá</h2>
+              <label><input type="checkbox" id="enabled" /> Bật TV</label
+              ><button id="copy">Sao chép link</button
+              ><button id="pair">Mã kết nối</button
+              ><button id="rotate">Đổi khóa</button>
+            </div>
+            <a id="link" target="_blank" rel="noopener"></a>
+            <p id="code"></p>
+            <div class="gridGold">
+              <div>
+                <label>Tên tiệm<input id="shop" /></label
+                ><label>Điện thoại<input id="phone" /></label
+                ><label>Địa chỉ<input id="address" /></label
+                ><label>Chữ chạy<input id="message" /></label
+                ><label
+                  >Tên ngắn công khai (tùy chọn)<input
+                    id="slug"
+                    placeholder="tiem-vang"
+                /></label>
+                <div class="barGold">
+                  <select id="theme">
+                    <option value="ruby">Đỏ ruby</option>
+                    <option value="jade">Ngọc bích</option>
+                    <option value="ink">Xanh đêm</option>
+                    <option value="custom">Mẫu riêng</option></select
+                  ><input id="accent" type="color" /><select id="unit">
+                    <option value="chi">Đồng / chỉ</option>
+                    <option value="luong">Đồng / lượng</option>
+                  </select>
+                </div>
+                <label
+                  >Logo PNG, JPG, WebP ≤ 65 KB<input
+                    id="logo"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp" /></label
+                ><button id="clearLogo">Bỏ logo</button>
+              </div>
+              <div>
+                <iframe sandbox id="preview"></iframe>
+                <div class="barGold">
+                  <button id="next">Trang tiếp</button
+                  ><input type="checkbox" id="world" /> Giá thế giới
+                </div>
+                <p>
+                  Ai có liên kết đều xem được bảng đã phát. Đổi khóa chỉ thu hồi
+                  đường dẫn dài. Xóa tên ngắn để ngừng chia sẻ qua tên.
+                </p>
+              </div>
+            </div>
+            <details>
+              <summary>Thư viện mẫu riêng</summary>
+              <div class="barGold">
+                <select id="selected"></select
+                ><button id="add">Thêm mẫu</button
+                ><button id="remove">Xóa mẫu</button>
+              </div>
+              <div id="editor">
+                <label>Tên mẫu<input id="name" /></label
+                ><label
+                  >HTML · {{SHOP_NAME}} {{SHOP_PHONE}} {{SHOP_ADDRESS}}
+                  {{CURRENT_DATE}} {{MARQUEE_TEXT}} {{PRICE_LIST}}<textarea
+                    id="html"
+                  ></textarea></label
+                ><label
+                  >Dòng · {{LOAI_VANG}} {{GIA_MUA}} {{GIA_BAN}}<textarea
+                    id="row"
+                  ></textarea></label
+                ><label>CSS<textarea id="css"></textarea></label>
+              </div>
+            </details>
+          </section>
+          <section hidden>
+            <div class="barGold">
+              <input id="from" type="date" /><input
+                id="to"
+                type="date"
+              /><select id="type"></select
+              ><select id="mode">
+                <option value="daily">Chốt theo ngày</option>
+                <option value="raw">Từng lần đổi</option></select
+              ><button id="load">Xem</button>
+            </div>
+            <p>
+              Giờ Việt Nam · đồng/chỉ. Ngày không đổi dùng giá gần nhất và đánh
+              dấu chuyển tiếp.
+            </p>
+            <div class="barGold" id="exports" hidden>
+              <button>Excel</button><button>CSV</button><button>JSON</button
+              ><button>In / PDF</button>
+            </div>
+            <div id="printable">
+              <h3 id="caption"></h3>
+              <div id="chart"></div>
+              <div id="result"></div>
+            </div>
+          </section>
+          <section hidden>
+            <h2>Thị trường thế giới</h2>
+            <button id="market">Tải giá tham khảo</button>
+            <div id="world-chart"></div>
+            <div id="world-ticker"></div>
+            <h2 class="mt-4">Đối chiếu giá trong nước</h2>
+            <p>
+              Dán bảng HTML hoặc JSON dạng
+              [{"name":"9999","buy":100,"sell":110}] theo đồng/chỉ. Với HTML
+              dùng ba cột đầu tiên.
+            </p>
+            <div id="feeds"></div>
+            <textarea id="source"></textarea>
+            <div class="barGold">
+              <input id="filter" placeholder="Tìm tên vàng" /><select
+                id="dest"
+              ></select
+              ><button id="parse">Đối chiếu</button>
+            </div>
+            <div id="refs"></div>
+            <div id="assistantBox" hidden>
+              <h2>Trợ lý OpenBB</h2>
+              <p>
+                Câu hỏi và mã tài khoản POS được gửi tới dịch vụ trợ lý đã cấu
+                hình.
+              </p>
+              <textarea id="question" maxlength="1000"></textarea
+              ><button id="ask">Gửi câu hỏi</button>
+              <pre id="answer" style="white-space: pre-wrap"></pre>
+            </div>
+          </section>
+          <footer class="barGold">
+            <button id="save" disabled>Lưu giá & cấu hình</button
+            ><button id="sync">Đồng bộ lại R2</button><span id="info"></span>
+          </footer>
+        </main>
+      </div>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
+    <script type="module" src="/js/modules/gold/manager.js"></script>
+  </body>
+</html>

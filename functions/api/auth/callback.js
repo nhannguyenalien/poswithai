@@ -1,3 +1,4 @@
+import { restoreGold } from "../../_modules/gold/legacy.js";
 // functions/api/auth/callback.js
 // GET /api/auth/callback — Google OAuth callback
 import { getDb } from "../../_db.js";
@@ -69,6 +70,13 @@ export async function onRequest({ request, env }) {
     LIMIT 1
   `;
 
+  let restored = false;
+  try {
+    restored = await restoreGold(sql, env, gUser, users);
+  } catch {
+    console.error("Gold restore unavailable");
+    if (!users.length) return redirect("/login.html?error=gold_restore", true);
+  }
   if (users.length) {
     // User đã có → kiểm tra status
     const user = users[0];
@@ -104,7 +112,7 @@ export async function onRequest({ request, env }) {
     );
 
     // Redirect về dashboard, token đính kèm để JS lưu vào localStorage
-    return redirect(`/dashboard.html?token=${token}`, true);
+    return redirect(`/${restored ? "gold-boards" : "dashboard"}.html?token=${token}`, true);
   }
 
   // 4. User mới → tạo temp token chứa Google info, redirect về setup

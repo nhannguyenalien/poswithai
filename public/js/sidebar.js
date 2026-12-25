@@ -25,6 +25,7 @@ const NAV_GROUPS = [
     { href: "/gold-debts.html",       icon: "💳", label: "Công nợ khách" },
   ] },
   { label: "Vàng bạc & Gia công", icon: "💰", links: [
+    { href: "/gold-boards.html", icon: "📺", label: "Bảng giá và lịch sử" },
     { href: "/gold-prices.html",      icon: "💰", label: "Giá Vàng" },
     { href: "/gold-orders.html",      icon: "📝", label: "Gia Công" },
     { href: "/gold-sales.html",       icon: "🧾", label: "HĐ lẻ / Gia công" },

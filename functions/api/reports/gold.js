@@ -1,3 +1,4 @@
+import {readHistory,vnDay} from '../../_modules/gold/archive.js'
 // GET /api/reports/gold?from=YYYY-MM-DD&to=YYYY-MM-DD
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
 import { requireAuth } from "../../_auth.js";
@@ -160,21 +161,10 @@ export async function onRequest(context) {
   `, [tenantId, from, to, includeDrafts]);
 
   // ── 4. Giá vàng theo thời gian (SJC hoặc cái đầu tiên) ──
-  const goldPrices = await sql`
-    SELECT
-      DATE(effective_at) AS date,
-      sell_price,
-      buy_price,
-      gt.name AS gold_type
-    FROM gold_price_history gph
-    JOIN gold_types gt ON gt.id = gph.gold_type_id
-    WHERE gt.tenant_id = ${tenantId}
-      AND effective_at >= ${fromDt}
-      AND effective_at <= ${toDt}
-    ORDER BY effective_at ASC
-    LIMIT 200
-  `;
-
+  let goldPrices
+  try {
+    goldPrices=(await readHistory(sql,context.env,tenantId,from,to,'',false)).slice(0,200).map(p=>({date:vnDay(p.at),sell_price:p.sell,buy_price:p.buy,gold_type:p.name}))
+  } catch(e){if(e instanceof RangeError)return errorJson(e.message,422);throw e}
   return json({
     period: { from, to },
     summary: summary[0],

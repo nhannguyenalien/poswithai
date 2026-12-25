@@ -1,3 +1,4 @@
+import {state} from '../../_modules/gold/boards.js'
 // GET  /api/gold/types  — danh sách loại vàng
 // POST /api/gold/types  — tạo loại vàng mới
 import { getDb, json, errorJson, handleOptions } from "../../_db.js";
@@ -16,19 +17,8 @@ export async function onRequest(context) {
 
 async function getTypes({ env }, { tenantId }) {
   const sql  = getDb(env);
-  const rows = await sql`
-    SELECT gt.*,
-           gph.buy_price, gph.sell_price, gph.effective_at AS price_updated_at
-    FROM gold_types gt
-    LEFT JOIN LATERAL (
-      SELECT buy_price, sell_price, effective_at
-      FROM gold_price_history
-      WHERE gold_type_id = gt.id AND tenant_id = ${tenantId}
-      ORDER BY effective_at DESC LIMIT 1
-    ) gph ON true
-    WHERE gt.tenant_id = ${tenantId}
-    ORDER BY gt.name
-  `;
+  const {prices}=await state(sql,tenantId)
+  const rows=prices.map(({id,tenant_id,name,purity,created_at,buy,sell,at})=>({id,tenant_id,name,purity,created_at,buy_price:buy,sell_price:sell,price_updated_at:at}))
   return json({ types: rows });
 }
 
