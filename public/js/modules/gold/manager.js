@@ -278,6 +278,7 @@ async function load() {
     );
   editor();
   draw();
+  if (tabs[1].classList.contains("active")) showGallery();
   $("save").disabled = false;
 }
 window.onbeforeunload = (e) => {
@@ -331,3 +332,38 @@ load()
     }),
   )
   .catch((e) => ($("notice").textContent = e.message));
+
+import { gallery } from "./gallery.js";
+function showGallery() {
+  if ($("gallery").childElementCount || !c) return;
+  for (const template of gallery) {
+    const card = document.createElement("button");
+    const box = document.createElement("div");
+    box.style.cssText = "position:relative;aspect-ratio:16/9;overflow:hidden;margin-bottom:6px";
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox","");
+    frame.tabIndex = -1;
+    frame.title = template.name;
+    frame.style.cssText = "position:absolute;inset:0;width:600%;height:600%;transform:scale(.16666667);transform-origin:top left";
+    frame.srcdoc = render({...c,theme:"custom",template,shop:c.shop || "Tiệm vàng",
+      prices:["Vàng 9999","Vàng 24K","Vàng 18K","Vàng 14K"].map((name,i)=>({
+        name,buy:10000000-i*900000,sell:10200000-i*900000
+      }))});
+    box.append(frame);
+    card.append(box,template.name);
+    card.onclick = () => {
+      let index = c.templates.findIndex(t=>["html","css","row"].every(k=>t[k]===template[k]));
+      if (index < 0) {
+        if (c.templates.length >= 10) return alert("Đã đủ 10 mẫu riêng. Hãy xóa một mẫu trước khi thêm.");
+        index = c.templates.push({...template}) - 1;
+      }
+      c.selected = index;
+      $("theme").value = "custom";
+      editor();
+      change();
+      $("preview").scrollIntoView({block:"center",behavior:"smooth"});
+    };
+    $("gallery").append(card);
+  }
+}
+tabs[1].addEventListener("click",showGallery);
