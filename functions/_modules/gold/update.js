@@ -16,7 +16,7 @@ export async function update(sql, env, auth, body, legacy = false) {
   if (!legacy && body.version !== b.version)
     return errorJson("Giá đã thay đổi. Hãy tải lại trước khi lưu.", 409);
   if (!(await flush(sql, env, b)))
-    return errorJson("Còn lịch sử chưa ghi được lên R2. Thử đồng bộ lại.", 503);
+    return errorJson("Lịch sử chưa lưu xong. Vui lòng thử lại.", 503);
   const input = legacy
     ? [
         {
@@ -55,7 +55,7 @@ export async function update(sql, env, auth, body, legacy = false) {
       return errorJson("Tên ngắn chưa hợp lệ", 422);
   }
   if ((c.enabled || b.config?.enabled) && !env.GOLD_TV)
-    return errorJson("Chưa kết nối R2 GOLD_TV", 503);
+    return errorJson("Dịch vụ phát TV chưa sẵn sàng", 503);
   const date = new Date((legacy && body.effective_at) || Date.now());
   if (!Number.isFinite(+date) || +date > Date.now() + 1000)
     return errorJson("Chỉ nhận giá có hiệu lực ngay hoặc trong quá khứ", 422);
@@ -82,7 +82,7 @@ export async function update(sql, env, auth, body, legacy = false) {
   }
   if (pending.length) {
     if (!env.GOLD_HISTORY)
-      return errorJson("Chưa kết nối R2 riêng tư GOLD_HISTORY", 503);
+      return errorJson("Dịch vụ lưu lịch sử chưa sẵn sàng", 503);
     months[month] = [
       ...new Set([...(months[month] || []), ...pending.map((i) => i.id)]),
     ];
@@ -102,7 +102,7 @@ export async function update(sql, env, auth, body, legacy = false) {
   const revoked = [...(b.revoked || [])];
   if (rotate && b.token) revoked.push(b.token);
   if ((rotate || (slug !== b.slug && b.slug)) && !env.GOLD_TV)
-    return errorJson("Cần R2 để thu hồi liên kết cũ", 503);
+    return errorJson("Chưa thể thu hồi liên kết cũ", 503);
   let saved;
   try {
     [saved] =

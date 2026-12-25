@@ -122,6 +122,24 @@
         padding: 12px;
         z-index: 2;
       }
+      #quotes:not(.expanded) tr > :nth-child(n+5) {display:none}
+      #board #preview {display:block;max-width:760px;margin:12px auto}
+      #board details {border-top:1px solid #dae4eb;margin-top:14px}
+      #board summary {padding:6px 0;color:#075e56}
+      #board #save {min-width:150px;padding:12px 20px}
+      #board #save:disabled {opacity:.65;cursor:wait}
+      #board #gallery button[aria-pressed=true] {outline:3px solid #075e56}
+      @media(max-width:650px){
+        #board section {padding:10px}
+        #board #tabs {display:grid;grid-template-columns:1fr 1fr}
+        #board #quotes:not(.expanded) tr {display:grid;grid-template-columns:1fr 1fr}
+        #quotes:not(.expanded) thead {display:none}
+        #quotes:not(.expanded) td:first-child {grid-column:span 2;font-weight:bold;background:#eff5f6}
+        #quotes:not(.expanded) td:nth-child(4) {display:none}
+        #quotes:not(.expanded) td:nth-child(2)::before {content:"Mua vào";display:block}
+        #quotes:not(.expanded) td:nth-child(3)::before {content:"Bán ra";display:block}
+        #board #quotes:not(.expanded) input {width:100%;min-width:0;font-size:16px}
+      }
       @media print {
         body * {
           visibility: hidden;
@@ -164,21 +182,18 @@
               <div class="page-pretitle">Vàng bạc / Niêm yết</div>
               <h1>Bảng giá vàng</h1>
             </div>
-            <a href="/gold-prices.html">Quản lý loại vàng ↗</a>
+            <a href="/gold-prices.html">Loại vàng ↗</a>
           </div>
-          <div id="notice">Đang tải bảng giá…</div>
+          <div class="barGold"><span role="status" id="notice">Đang tải bảng giá…</span><button hidden id="sync">Thử lại</button></div>
           <div class="barGold" id="tabs">
-            <button class="active">Nhập giá</button><button>Màn hình TV & giao diện</button
-            ><button>Lịch sử & xuất file</button><button>Tham khảo</button>
+            <button class="active">Nhập giá</button><button>Màn hình TV</button
+            ><button>Lịch sử</button><button>Tham khảo</button>
           </div>
           <section>
             <h2>Giá tại tiệm</h2>
-            <p>
-              Nhập đồng / chỉ. Chỉ các giá thay đổi mới được ghi lịch sử. Đánh
-              dấu những dòng muốn phát trên TV.
-            </p>
-            <div style="overflow: auto">
-              <table>
+            <p>Nhập giá mua và bán theo đồng/chỉ, sau đó bấm <strong>Lưu giá</strong>. Lịch sử được lưu tự động.</p>
+            <div style="overflow:auto">
+              <table id="quotes">
                 <thead>
                   <tr>
                     <th>Loại vàng</th>
@@ -193,32 +208,29 @@
                 <tbody id="prices"></tbody>
               </table>
             </div>
+            <details id="arrange"><summary>Chọn loại vàng, tên và thứ tự trên TV</summary></details>
           </section>
           <section hidden>
             <div class="barGold">
-              <h2 style="margin: 0 auto 0 0">Phát bảng giá</h2>
-              <label><input type="checkbox" id="enabled" /> Bật TV</label
-              ><button id="copy">Sao chép link</button
-              ><button id="pair">Mã kết nối</button
-              ><button id="rotate">Đổi khóa</button>
+              <label style="display:flex;align-items:center"><input type="checkbox" id="enabled"> Phát bảng giá lên TV</label>
+              <a id="link" target="_blank" rel="noopener" hidden>Mở TV ↗</a>
+              <button id="pair" hidden>Kết nối TV bằng mã</button>
             </div>
-            <a id="link" target="_blank" rel="noopener"></a>
-            <p id="code"></p>
+            <p id="code" role="status"></p>
+            <p>Ai có liên kết đều xem được bảng giá đã phát.</p>
+            <iframe title="Xem trước bảng giá" sandbox id="preview"></iframe>
+            <button id="next" hidden>Trang tiếp</button>
+            <details id="choose"><summary>Chọn giao diện</summary>
             <h2>Kho giao diện Price Gold</h2>
             <p>Giá trong hình thu nhỏ là giá minh họa. Chọn mẫu để xem thử với giá của tiệm. Bấm lưu để áp dụng.</p>
             <div id="gallery" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:10px;margin-bottom:20px"></div>
-            <div class="gridGold">
+            </details><details><summary>Thông tin tiệm, màu sắc và đơn vị</summary><div class="gridGold">
               <div>
                 <label>Tên tiệm<input id="shop" /></label
                 ><label>Điện thoại<input id="phone" /></label
                 ><label>Địa chỉ<input id="address" /></label
                 ><label>Chữ chạy<input id="message" /></label
-                ><label
-                  >Tên ngắn công khai (tùy chọn)<input
-                    id="slug"
-                    placeholder="tiem-vang"
-                /></label>
-                <div class="barGold">
+                ><div class="barGold">
                   <select id="theme">
                     <option value="ruby">Đỏ ruby</option>
                     <option value="jade">Ngọc bích</option>
@@ -236,20 +248,20 @@
                     accept="image/png,image/jpeg,image/webp" /></label
                 ><button id="clearLogo">Bỏ logo</button>
               </div>
-              <div>
-                <iframe sandbox id="preview"></iframe>
-                <div class="barGold">
-                  <button id="next">Trang tiếp</button
-                  ><input type="checkbox" id="world" /> Giá thế giới
-                </div>
-                <p>
-                  Ai có liên kết đều xem được bảng đã phát. Đổi khóa chỉ thu hồi
-                  đường dẫn dài. Xóa tên ngắn để ngừng chia sẻ qua tên.
-                </p>
-              </div>
-            </div>
+              <div><label><input type="checkbox" id="world"> Giá thế giới</label></div>
+            </div></details>
+            <details><summary>Liên kết và quyền chia sẻ</summary>
+              <label
+                  >Tên ngắn công khai (tùy chọn)<input
+                    id="slug"
+                    placeholder="tiem-vang"
+                /></label>
+                <button id="copy" hidden>Sao chép liên kết TV</button>
+              <button id="rotate">Đổi liên kết TV</button>
+              <p>Đổi liên kết sẽ ngắt TV dùng đường dẫn dài cũ. Xóa tên ngắn nếu muốn ngừng chia sẻ qua tên.</p>
+            </details>
             <details>
-              <summary>Thư viện mẫu riêng</summary>
+              <summary>Nâng cao · Chỉnh mã giao diện</summary>
               <div class="barGold">
                 <select id="selected"></select
                 ><button id="add">Thêm mẫu</button
@@ -327,8 +339,7 @@
             </div>
           </section>
           <footer class="barGold">
-            <button id="save" disabled>Lưu giá & cấu hình</button
-            ><button id="sync">Đồng bộ lại R2</button><span id="info"></span>
+            <button id="save" disabled>Lưu giá</button><span id="info" role="status"></span>
           </footer>
         </main>
       </div>

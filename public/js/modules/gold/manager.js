@@ -39,9 +39,17 @@ tabs.forEach(
       document
         .querySelectorAll("#board section")
         .forEach((s, j) => (s.hidden = i !== j));
-      $("save").hidden = i === 2;
+      $("save").parentElement.hidden = i > 1;
+      saveLabel();
     }),
 );
+function saveLabel() {
+  const on = $("enabled").checked;
+  $("save").textContent = on !== !!b?.config?.enabled
+    ? (on ? "Lưu và bật TV" : "Lưu và tắt TV")
+    : tabs[1].classList.contains("active") ? "Lưu cài đặt TV" : "Lưu giá";
+}
+$("arrange").ontoggle = () => $("quotes").classList.toggle("expanded", $("arrange").open);
 function draw() {
   $("prices").innerHTML =
     list
@@ -56,6 +64,8 @@ function preview() {
   for (const k of fields) c[k] = $(k).value.trim();
   for (const k of ["enabled", "world"]) c[k] = $(k).checked;
   c.items = list.map(({ id, show, label }) => ({ id, show, label }));
+  saveLabel();
+  $("next").hidden = list.filter(p=>p.show && p.sell).length <= 8;
   $("preview").srcdoc = render(
     {
       ...c,
@@ -173,6 +183,7 @@ async function save(rotate = false) {
     .map(({ id, buy, sell }) => ({ id, buy, sell }));
   if (prices.some((p) => !p.buy || !p.sell || p.sell < p.buy))
     throw Error("Kiểm tra giá mua và bán");
+  $("board").inert = true;
   $("save").disabled = true;
   try {
     const r = await api.post(url, {
@@ -184,8 +195,9 @@ async function save(rotate = false) {
     });
     dirty = false;
     await load();
-    $("info").textContent = "Đã lưu " + r.changed + " thay đổi giá";
+    $("info").textContent = r.changed ? "Đã lưu giá" : "Đã lưu cài đặt";
   } finally {
+    $("board").inert = false;
     $("save").disabled = false;
   }
 }
@@ -195,11 +207,34 @@ $("rotate").onclick = run(
     confirm("Lưu và đổi khóa? TV dùng khóa cũ sẽ ngừng phát sau đồng bộ.") &&
     save(true),
 );
+function status() {
+  const waiting = b.pending || (b.version > 0 && b.version !== b.published_version);
+  const live = !!(b.config?.enabled && b.token && b.version === b.published_version);
+  $("sync").hidden = !waiting || !b.ready;
+  $("notice").textContent = !b.ready ? "Dịch vụ lưu lịch sử hoặc phát TV chưa sẵn sàng."
+    : waiting ? [b.pending && "Lịch sử chưa lưu xong.", b.version !== b.published_version && "TV có thể vẫn hiển thị bản cũ."].filter(Boolean).join(" ")
+    : live ? "Đang phát trên TV · Giá mới tự cập nhật sau khi lưu." : "TV đang tắt · Chỉ lưu giá tại tiệm.";
+  for (const id of ["link","pair","copy"]) $(id).hidden = !live;
+  if (live) $("link").href = location.origin + "/gold-tv.html?b=" + (b.slug || b.token);
+  else $("link").removeAttribute("href");
+}
+async function retry() {
+  $("sync").hidden = true;
+  $("notice").textContent = "Đang cập nhật…";
+  try {
+    await api.post(url, {action:"sync"});
+    const latest = await api.get(url);
+    if (latest.version !== b.version) {
+      $("notice").textContent = "Bảng giá đã thay đổi ở nơi khác. Tải lại trước khi lưu.";
+      return;
+    }
+    b = latest;
+  } catch { /* Keep the last confirmed state and allow another attempt. */ }
+  status();
+}
 $("sync").onclick = run(async () => {
-  const r = await api.post(url, { action: "sync" });
-  if (!dirty) await load();
-  $("info").textContent =
-    r.archived && r.published ? "Đã đồng bộ" : "Chưa đồng bộ đủ, kiểm tra R2";
+  $("board").inert = true;
+  try { await retry(); } finally { $("board").inert = false; }
 });
 let sourceConfig = {};
 $("source").oninput = () => {
@@ -252,25 +287,12 @@ async function load() {
       };
     })
     .sort((a, b) => a.index - b.index);
-  $("notice").textContent =
-    [
-      !b.ready ? "Thiếu cấu hình R2." : "",
-      b.pending ? "Lịch sử đang chờ ghi R2." : "",
-      b.version !== b.published_version
-        ? "TV chưa đồng bộ, liên kết cũ có thể vẫn hoạt động."
-        : "",
-    ]
-      .join(" ")
-      .trim() ||
-    (c.enabled
-      ? "Đang phát · TV tải lại mỗi 12 giây"
-      : "TV đang tắt · Lịch sử riêng tư");
-  $("link").removeAttribute("href");
-  $("link").textContent = "";
   $("code").textContent = "";
-  if (c.enabled && b.version === b.published_version)
-    $("link").textContent = $("link").href =
-      location.origin + "/gold-tv.html?b=" + (b.slug || b.token);
+  status();
+  if (!$("sync").hidden) {
+    $("board").inert = true;
+    try { await retry(); } finally { $("board").inert = false; }
+  }
   for (const id of ["dest", "type"])
     $(id).replaceChildren(
       ...(id === "type" ? [new Option("Tất cả loại", "")] : []),
@@ -357,6 +379,7 @@ function showGallery() {
         if (c.templates.length >= 10) return alert("Đã đủ 10 mẫu riêng. Hãy xóa một mẫu trước khi thêm.");
         index = c.templates.push({...template}) - 1;
       }
+      for (const other of $("gallery").children) other.setAttribute("aria-pressed", String(other === card));
       c.selected = index;
       $("theme").value = "custom";
       editor();
