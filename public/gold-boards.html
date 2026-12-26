@@ -12,11 +12,26 @@
     <script src="/js/i18n.js"></script>
     <style>
       #board {
+        box-sizing:border-box;
         padding: 24px;
         max-width: 1450px;
         margin: auto;
         width: 100%;
       }
+      #board .tvShare {background:#e8f5f2;border-radius:12px;padding:14px 16px;margin-top:12px}
+      #board #link {flex:1;overflow-wrap:anywhere;color:#075e56;text-decoration:underline;user-select:all}
+      #board .tvShare label {margin-left:auto;cursor:pointer}
+      #board #code {color:#075e56;font-weight:600}
+      #board .dailyGold {container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr) auto}
+      #board *, #board *::before {box-sizing:border-box}
+      #board section {min-width:0}
+      #board .dailyGold section+section {margin-top:0}
+      @container (min-width:1100px) {
+        #board .dailyGold section:first-child {grid-column:1;grid-row:1;margin-right:14px}
+        #board .dailyGold section+section {grid-column:2;grid-row:1;margin-top:16px;width:clamp(400px,39cqw,540px)}
+      }
+      #board section>details:first-child {padding:0;border:0;margin:0}
+      #board section>details:first-child>summary {font-size:17px;font-weight:600}
       #board section {
         background: white;
         color: #19283e;
@@ -97,10 +112,10 @@
         margin: 15px 0;
       }
       #notice {
-        background: #fff5db;
-        color: #77410a;
-        padding: 12px;
-        margin: 12px 0;
+        background: transparent;
+        color: #395d59;
+        padding: 0;
+        margin: 6px 0 0;
         border-radius: 8px;
       }
       #board [hidden] {
@@ -132,8 +147,9 @@
       #board #save:disabled {opacity:.65;cursor:wait}
       #board #gallery button[aria-pressed=true] {outline:3px solid #075e56}
       @media(max-width:650px){
-        #board section {padding:10px}
-        #board #tabs {display:grid;grid-template-columns:1fr 1fr}
+      #board section {padding:10px}
+        #board {padding:12px}
+        #board #link {flex-basis:100%;order:3}
         #board #quotes:not(.expanded) tr {display:grid;grid-template-columns:1fr 1fr}
         #quotes:not(.expanded) thead {display:none}
         #quotes:not(.expanded) td:first-child {grid-column:span 2;font-weight:bold;background:#eff5f6}
@@ -186,14 +202,20 @@
             </div>
             <a href="/gold-prices.html">Loại vàng ↗</a>
           </div>
-          <div class="barGold"><span role="status" id="notice">Đang tải bảng giá…</span><button hidden id="sync">Thử lại</button></div>
-          <div class="barGold" id="tabs">
-            <button class="active">Nhập giá</button><button>Màn hình TV</button
-            ><button>Lịch sử</button><button>Tham khảo</button>
+          <div class="tvShare">
+            <div class="barGold">
+              <strong>Link TV</strong>
+              <a id="link" target="_blank" rel="noopener" hidden></a>
+              <button id="copy" hidden>Sao chép link</button>
+              <label style="display:flex;align-items:center"><input type="checkbox" id="enabled" disabled> Phát lên TV</label>
+            </div>
+            <div class="barGold"><span role="status" id="notice">Đang tải bảng giá…</span><button hidden id="sync">Thử lại</button></div>
+            <span id="code" role="status"></span>
           </div>
+          <div class="dailyGold">
           <section>
             <h2>Giá tại tiệm</h2>
-            <p>Nhập giá mua và bán theo đồng/chỉ, sau đó bấm <strong>Lưu giá</strong>. Loại chưa có giá có thể để trống cả hai ô.</p>
+            <p>Nhập giá mua và bán theo đồng/chỉ, sau đó bấm <strong>Lưu thay đổi</strong>. Loại chưa có giá có thể để trống cả hai ô.</p>
             <div style="overflow:auto">
               <table id="quotes">
                 <thead>
@@ -212,14 +234,8 @@
             </div>
             <details id="arrange"><summary>Chọn loại vàng, tên và thứ tự trên TV</summary></details>
           </section>
-          <section hidden>
-            <div class="barGold">
-              <label style="display:flex;align-items:center"><input type="checkbox" id="enabled"> Phát bảng giá lên TV</label>
-              <a id="link" target="_blank" rel="noopener" hidden>Mở TV ↗</a>
-              <button id="pair" hidden>Kết nối TV bằng mã</button>
-            </div>
-            <p id="code" role="status"></p>
-            <p>Ai có liên kết đều xem được bảng giá đã phát.</p>
+          <section>
+            <h2>Xem trước trên TV</h2>
             <iframe title="Xem trước bảng giá" sandbox id="preview"></iframe>
             <button id="next" hidden>Trang tiếp</button>
             <details id="choose"><summary>Chọn giao diện</summary>
@@ -258,7 +274,7 @@
                     id="slug"
                     placeholder="tiem-vang"
                 /></label>
-                <button id="copy" hidden>Sao chép liên kết TV</button>
+              <button id="pair" hidden>Kết nối TV bằng mã</button>
               <button id="rotate">Đổi liên kết TV</button>
               <p>Đổi liên kết sẽ ngắt TV dùng đường dẫn dài cũ. Xóa tên ngắn nếu muốn ngừng chia sẻ qua tên.</p>
             </details>
@@ -284,7 +300,8 @@
               </div>
             </details>
           </section>
-          <section hidden>
+          </div>
+          <section><details><summary>Lịch sử giá và xuất file</summary>
             <div class="barGold">
               <input id="from" type="date" /><input
                 id="to"
@@ -308,8 +325,8 @@
               <div id="chart"></div>
               <div id="result"></div>
             </div>
-          </section>
-          <section hidden>
+          </details></section>
+          <section><details><summary>Giá tham khảo và đối chiếu</summary>
             <h2>Thị trường thế giới</h2>
             <button id="market">Tải giá tham khảo</button>
             <div id="world-chart"></div>
@@ -339,14 +356,14 @@
               ><button id="ask">Gửi câu hỏi</button>
               <pre id="answer" style="white-space: pre-wrap"></pre>
             </div>
-          </section>
+          </details></section>
           <footer class="barGold">
-            <button id="save" disabled>Lưu giá</button><span id="info" role="status"></span>
+            <button id="save" disabled>Lưu thay đổi</button><span id="info" role="status"></span>
           </footer>
         </main>
       </div>
     </div>
     <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
-    <script type="module" src="/js/modules/gold/manager.js?v=1bcca8a-1"></script>
+    <script type="module" src="/js/modules/gold/manager.js?v=single-1"></script>
   </body>
 </html>

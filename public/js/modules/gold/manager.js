@@ -34,23 +34,11 @@ let b,
   list,
   page = 0,
   dirty = false;
-const tabs = [...$("tabs").children];
-tabs.forEach(
-  (button, i) =>
-    (button.onclick = () => {
-      tabs.forEach((x) => x.classList.toggle("active", button === x));
-      document
-        .querySelectorAll("#board section")
-        .forEach((s, j) => (s.hidden = i !== j));
-      $("save").parentElement.hidden = i > 1;
-      saveLabel();
-    }),
-);
 function saveLabel() {
   const on = $("enabled").checked;
   $("save").textContent = on !== !!b?.config?.enabled
     ? (on ? "Lưu và bật TV" : "Lưu và tắt TV")
-    : tabs[1].classList.contains("active") ? "Lưu cài đặt TV" : "Lưu giá";
+    : "Lưu thay đổi";
 }
 $("arrange").ontoggle = () => $("quotes").classList.toggle("expanded", $("arrange").open);
 function draw() {
@@ -68,6 +56,8 @@ function preview() {
   for (const k of ["enabled", "world"]) c[k] = $(k).checked;
   c.items = list.map(({ id, show, label }) => ({ id, show, label }));
   saveLabel();
+  if ($("enabled").checked !== !!b.config?.enabled) $("notice").textContent = "Bấm “" + $("save").textContent + "” để áp dụng.";
+  else if ($("notice").textContent.startsWith("Bấm “")) status();
   $("next").hidden = list.filter(p=>p.show && p.sell).length <= 8;
   $("preview").srcdoc = render(
     {
@@ -197,10 +187,20 @@ $("next").onclick = () => {
 };
 $("copy").onclick = run(async () => {
   if (!$("link").href) throw Error("Chưa phát bảng");
-  await navigator.clipboard.writeText($("link").href);
+  try { await navigator.clipboard.writeText($("link").href); }
+  catch {
+    const range = document.createRange();
+    range.selectNodeContents($("link"));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    $("code").textContent = "Link đã được chọn. Hãy sao chép thủ công.";
+    return;
+  }
   $("code").textContent = "Đã sao chép";
 });
 $("pair").onclick = run(async () => {
+  $("code").scrollIntoView({block:"center"});
   $("code").textContent =
     "Mở " +
     location.origin +
@@ -226,7 +226,6 @@ async function save(rotate = false) {
     else if (p.buy && p.sell) prices.push({id:p.id,buy:p.buy,sell:p.sell});
   }
   if (first) {
-    tabs[0].click();
     first.focus({preventScroll:true});
     first.scrollIntoView({block:"center",inline:"nearest"});
     $("info").style.color = "#a11b28";
@@ -266,10 +265,12 @@ function status() {
   $("sync").hidden = !waiting || !b.ready;
   $("notice").textContent = !b.ready ? "Dịch vụ lưu lịch sử hoặc phát TV chưa sẵn sàng."
     : waiting ? [b.pending && "Lịch sử chưa lưu xong.", b.version !== b.published_version && "TV có thể vẫn hiển thị bản cũ."].filter(Boolean).join(" ")
-    : live ? "Đang phát trên TV · Giá mới tự cập nhật sau khi lưu." : "TV đang tắt · Chỉ lưu giá tại tiệm.";
+    : live ? "Ai có link đều xem được bảng giá đã phát." : "Bật “Phát lên TV” rồi lưu để nhận link.";
   for (const id of ["link","pair","copy"]) $(id).hidden = !live;
   if (live) $("link").href = location.origin + "/gold-tv.html?b=" + (b.slug || b.token);
   else $("link").removeAttribute("href");
+  $("link").textContent = live ? $("link").href : "";
+  $("code").textContent = "";
 }
 async function retry() {
   $("sync").hidden = true;
@@ -353,7 +354,8 @@ async function load() {
     );
   editor();
   draw();
-  if (tabs[1].classList.contains("active")) showGallery();
+  $("enabled").disabled = false;
+  if ($("choose").open) showGallery();
   $("save").disabled = false;
 }
 window.onbeforeunload = (e) => {
@@ -394,7 +396,7 @@ $("parse").onclick = run(() => {
       p.sell = Number(d.sell);
       change();
       draw();
-      tabs[0].click();
+      $("quotes").scrollIntoView({block:"center"});
     };
     $("refs").append(x);
   }
@@ -442,4 +444,5 @@ function showGallery() {
     $("gallery").append(card);
   }
 }
-tabs[1].addEventListener("click",showGallery);
+$("choose").ontoggle = () => { if ($("choose").open) showGallery(); };
+$("enabled").oninput = change;
