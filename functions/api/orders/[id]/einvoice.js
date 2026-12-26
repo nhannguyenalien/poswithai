@@ -1,3 +1,4 @@
+import { isSilverWholesale } from '../../../../public/js/silver-invoice.js';
 import { getDb, json, errorJson, handleOptions } from '../../../_db.js';
 import { requireAuth, requirePermission } from '../../../_auth.js';
 import { salesConfig, todayVietnam } from '../../../_einvoice/gold-sales.js';
@@ -22,9 +23,9 @@ export async function onRequest(context) {
       c.phone AS customer_phone, c.tax_code AS customer_tax_code,
       c.id_card AS customer_id_card, c.is_business
     FROM orders o LEFT JOIN customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id
-    WHERE o.id = ${id} AND o.tenant_id = ${auth.tenantId} AND o.order_type = 'retail'
+    WHERE o.id = ${id} AND o.tenant_id = ${auth.tenantId} AND o.order_type IN ('retail', 'wholesale')
   `;
-  if (!order) return errorJson('Không tìm thấy đơn bán lẻ', 404);
+  if (!order) return errorJson('Không tìm thấy đơn hàng', 404);
   const [document] = await sql`SELECT * FROM pos_retail_einvoices WHERE order_id = ${id}`;
   if (request.method === 'GET' && document && document.status !== 'draft') {
     return json({ status: document.status, number: document.einvoice_number, fkey: document.fkey,
@@ -52,21 +53,24 @@ export async function onRequest(context) {
   }
   if (request.method === 'POST' && !issuing) return errorJson('Thao tác không hợp lệ', 400);
   if (order.is_quick || !['completed', 'pending'].includes(order.status) || Number(order.total) <= 0) {
-    return errorJson('Chỉ phát hành cho đơn bán lẻ đã lưu có tổng tiền dương và còn hiệu lực.', 422);
+    return errorJson('Chỉ phát hành cho đơn đã lưu có tổng tiền dương và còn hiệu lực.', 422);
   }
 
+  const items = await sql`
+    SELECT oi.quantity, oi.total, oi.metal_details, p.product_type, pv.sku, COALESCE(NULLIF(oi.item_name, ''), p.name) AS product_name
+    FROM order_items oi JOIN orders o ON o.id = oi.order_id
+    LEFT JOIN product_variants pv ON pv.id = oi.product_variant_id
+    LEFT JOIN products p ON p.id = pv.product_id AND p.tenant_id = o.tenant_id
+    WHERE oi.order_id = ${id} ORDER BY oi.created_at, oi.id
+  `;
+  if (order.order_type === 'wholesale' && !isSilverWholesale(order, items)) {
+    return errorJson('Chỉ hỗ trợ đơn sỉ toàn hàng bạc, không có thu đổi hoặc quy đổi vàng.', 422);
+  }
   const rate = new URL(request.url).searchParams.get('vatRate');
   if (!issuing && config.pattern === '1' && rate === null) {
     return json({ status: 'draft', pattern: config.pattern, serial: config.serial });
   }
   const vatRate = issuing ? body.vatRate : rate === null ? null : Number(rate);
-  const items = await sql`
-    SELECT oi.quantity, oi.total, pv.sku, COALESCE(NULLIF(oi.item_name, ''), p.name) AS product_name
-    FROM order_items oi
-    LEFT JOIN product_variants pv ON pv.id = oi.product_variant_id
-    LEFT JOIN products p ON p.id = pv.product_id
-    WHERE oi.order_id = ${id} ORDER BY oi.created_at, oi.id
-  `;
   let payload;
   try {
     payload = retailPayload(order, items, todayVietnam(), config.pattern, vatRate);
@@ -84,7 +88,7 @@ export async function onRequest(context) {
     INSERT INTO pos_retail_einvoices (order_id, status, pattern, serial, payload)
     SELECT id, 'issuing', ${config.pattern}, ${config.serial}, ${JSON.stringify(payload)}::jsonb
     FROM orders WHERE id = ${id} AND tenant_id = ${auth.tenantId}
-      AND status IN ('completed', 'pending') AND NOT is_quick AND total = ${order.total}
+      AND status IN ('completed', 'pending') AND NOT is_quick AND order_type = ${order.order_type} AND total = ${order.total}
     ON CONFLICT (order_id) DO UPDATE SET status = 'issuing', pattern = EXCLUDED.pattern,
       serial = EXCLUDED.serial, payload = EXCLUDED.payload, fkey = NULL
     WHERE pos_retail_einvoices.status = 'draft'

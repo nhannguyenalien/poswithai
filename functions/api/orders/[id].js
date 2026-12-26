@@ -53,7 +53,7 @@ async function getOrder({ env }, { tenantId }, id) {
   // LEFT JOIN (không INNER) vì hoá đơn nháp cho phép mặt hàng gõ tay không gắn với
   // product_variant nào — product_name/sku khi đó rơi về item_name / rỗng.
   const items = await sql`
-    SELECT oi.*, pv.sku, COALESCE(p.name, oi.item_name, 'Hàng tuỳ ý') AS product_name
+    SELECT oi.*, pv.sku, p.product_type, COALESCE(p.name, oi.item_name, 'Hàng tuỳ ý') AS product_name
     FROM order_items oi
     LEFT JOIN product_variants pv ON pv.id = oi.product_variant_id
     LEFT JOIN products p ON p.id = pv.product_id
