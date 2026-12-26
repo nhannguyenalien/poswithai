@@ -13,7 +13,10 @@ const run = (fn) => async () => {
   try {
     await fn();
   } catch (e) {
-    alert(e.message);
+    const msg = $("board").querySelector("footer").hidden ? $("notice") : $("info");
+    msg.textContent = e.message || "Chưa thực hiện được. Vui lòng thử lại.";
+    msg.style.color = "#a11b28";
+    msg.scrollIntoView({block:"nearest"});
   }
 };
 const fields = [
@@ -55,7 +58,7 @@ function draw() {
     list
       .map(
         (p, i) =>
-          `<tr><td>${esc(p.name)}</td>${["buy", "sell"].map((k) => `<td><input aria-label="${k}" data-k="${k}" type=number min=1 value="${p[k] || ""}"></td>`).join("")}<td>${money(p.sell - p.buy)}</td><td><input type=checkbox data-k=show ${p.show ? "checked" : ""}></td><td><input data-k=label value="${esc(p.label)}"></td><td><button data-dir="-1">↑</button> <button data-dir="1">↓</button></td></tr>`,
+          `<tr><td>${esc(p.name)}<small class="quoteError" id="quoteError${i}"></small></td>${["buy", "sell"].map((k) => `<td><input aria-label="${esc(p.name)} ${k==="buy"?"mua vào":"bán ra"}" data-k="${k}" type=number inputmode="numeric" min=1 max=2147483647 value="${p[k] || ""}"></td>`).join("")}<td>${spread(p)}</td><td><input type=checkbox data-k=show ${p.show ? "checked" : ""}></td><td><input data-k=label value="${esc(p.label)}"></td><td><button data-dir="-1">↑</button> <button data-dir="1">↓</button></td></tr>`,
       )
       .join("") || "<tr><td>Thêm loại vàng trước khi nhập giá.</td></tr>";
   preview();
@@ -77,6 +80,33 @@ function preview() {
     page,
   );
 }
+function spread(p) {
+  return p.buy && p.sell ? money(p.sell - p.buy) : "—";
+}
+function checkRow(tr, p) {
+  const buy = tr.querySelector("[data-k=buy]");
+  const sell = tr.querySelector("[data-k=sell]");
+  const note = tr.querySelector(".quoteError");
+  const old = b.prices.find(x => x.id === p.id);
+  for (const el of [buy,sell]) {
+    el.removeAttribute("aria-invalid");
+    el.removeAttribute("aria-describedby");
+  }
+  note.textContent = "";
+  function warn(el, message) {
+    note.textContent = message;
+    el.setAttribute("aria-invalid","true");
+    el.setAttribute("aria-describedby",note.id);
+    return el;
+  }
+  for (const el of [buy,sell]) {
+    if (!el.validity.valid) return warn(el, "Nhập số đồng nguyên từ 1 đến 2.147.483.647.");
+  }
+  if (!buy.value && !sell.value && !old.buy && !old.sell) return;
+  if (!buy.value) return warn(buy, "Nhập giá mua vào.");
+  if (!sell.value) return warn(sell, "Nhập giá bán ra.");
+  if (p.buy > p.sell) return warn(sell, "Giá bán thấp hơn giá mua " + money(p.buy-p.sell) + " đ. Kiểm tra lại hai giá.");
+}
 $("prices").oninput = ({ target: x }) => {
   const tr = x.closest("tr"),
     p = list[tr.sectionRowIndex];
@@ -86,10 +116,12 @@ $("prices").oninput = ({ target: x }) => {
       : x.type === "number"
         ? Number(x.value)
         : x.value;
-  tr.cells[3].textContent = money(p.sell - p.buy);
+  tr.cells[3].textContent = spread(p);
+  if (tr.querySelector("[aria-invalid]")) checkRow(tr,p);
 };
 function change() {
   dirty = true;
+  $("info").style.color = "";
   $("info").textContent = "Có thay đổi chưa lưu";
   preview();
 }
@@ -178,11 +210,30 @@ $("pair").onclick = run(async () => {
 });
 async function save(rotate = false) {
   preview();
-  const prices = list
-    .filter((p) => p.buy || p.sell || b.prices.find((x) => x.id === p.id).sell)
-    .map(({ id, buy, sell }) => ({ id, buy, sell }));
-  if (prices.some((p) => !p.buy || !p.sell || p.sell < p.buy))
-    throw Error("Kiểm tra giá mua và bán");
+  $("info").style.color = "";
+  const prices = [];
+  let first;
+  for (const [i,p] of list.entries()) {
+    const old = b.prices.find(x => x.id === p.id);
+    const tr = $("prices").rows[i];
+    const changed = ["buy","sell"].some(k => {
+      const el = tr.querySelector("[data-k="+k+"]");
+      return el.validity.badInput || el.value !== String(old[k] || "");
+    });
+    const invalid = checkRow(tr,p);
+    if (!changed) continue;
+    if (invalid) first ||= invalid;
+    else if (p.buy && p.sell) prices.push({id:p.id,buy:p.buy,sell:p.sell});
+  }
+  if (first) {
+    tabs[0].click();
+    first.focus({preventScroll:true});
+    first.scrollIntoView({block:"center",inline:"nearest"});
+    $("info").style.color = "#a11b28";
+    $("info").textContent = "Chưa lưu. Kiểm tra " + list[first.closest("tr").sectionRowIndex].name + ".";
+    return;
+  }
+  $("info").textContent = "Đang lưu…";
   $("board").inert = true;
   $("save").disabled = true;
   try {
@@ -194,7 +245,9 @@ async function save(rotate = false) {
       rotate,
     });
     dirty = false;
-    await load();
+    try { await load(); } catch {
+      throw Error("Đã lưu nhưng chưa tải lại được bảng giá. Hãy tải lại trang.");
+    }
     $("info").textContent = r.changed ? "Đã lưu giá" : "Đã lưu cài đặt";
   } finally {
     $("board").inert = false;

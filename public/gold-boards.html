@@ -127,6 +127,8 @@
       #board details {border-top:1px solid #dae4eb;margin-top:14px}
       #board summary {padding:6px 0;color:#075e56}
       #board #save {min-width:150px;padding:12px 20px}
+      #board .quoteError:not(:empty) {display:block;color:#a11b28;white-space:normal;max-width:26ch;font-size:14px}
+      #board #prices input[aria-invalid=true] {outline:2px solid #b22635;background:#fff1ef}
       #board #save:disabled {opacity:.65;cursor:wait}
       #board #gallery button[aria-pressed=true] {outline:3px solid #075e56}
       @media(max-width:650px){
@@ -191,7 +193,7 @@
           </div>
           <section>
             <h2>Giá tại tiệm</h2>
-            <p>Nhập giá mua và bán theo đồng/chỉ, sau đó bấm <strong>Lưu giá</strong>. Lịch sử được lưu tự động.</p>
+            <p>Nhập giá mua và bán theo đồng/chỉ, sau đó bấm <strong>Lưu giá</strong>. Loại chưa có giá có thể để trống cả hai ô.</p>
             <div style="overflow:auto">
               <table id="quotes">
                 <thead>
@@ -345,6 +347,6 @@
       </div>
     </div>
     <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/js/tabler.min.js"></script>
-    <script type="module" src="/js/modules/gold/manager.js"></script>
+    <script type="module" src="/js/modules/gold/manager.js?v=1bcca8a-1"></script>
   </body>
 </html>
